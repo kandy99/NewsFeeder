@@ -1,4 +1,4 @@
-﻿from app.providers.rss import parse_rss_entries, build_google_news_url
+from app.providers.rss import parse_rss_entries, build_google_news_url
 
 
 SAMPLE_FEED = b"""<?xml version='1.0'?>
@@ -26,10 +26,21 @@ def test_parse_rss_entries():
     assert items[0].title.startswith("AI chips surge")
     assert items[0].url == "https://news.example.com/ai-chips"
     assert items[0].provider == "rss"
-    assert items[0].source in ("Example News", "news.example.com", "" ) or items[0].source
+    assert items[0].source == "Example News"
 
 
 def test_build_google_news_url():
     url = build_google_news_url("AI India")
     assert "news.google.com/rss/search" in url
     assert "q=AI+India" in url or "q=AI%20India" in url
+
+
+def test_parse_rss_entries_skips_missing_title_or_link():
+    feed = b"""<?xml version='1.0'?><rss version='2.0'><channel>
+  <item><title></title><link>https://a.com/1</link></item>
+  <item><title>No link</title></item>
+  <item><title>Good</title><link>https://a.com/2</link></item>
+</channel></rss>"""
+    items = parse_rss_entries(feed)
+    assert len(items) == 1
+    assert items[0].url == "https://a.com/2"
