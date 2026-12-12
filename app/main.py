@@ -63,11 +63,11 @@ def health():
     return {"ok": True}
 
 
-# Reading is open: everybody sees the same profile and the same day's digest.
-# Writing (edit the profile, run the job again) needs the app token.
+# Everybody reads the same digest for the day. The interest profile and every
+# write (edit the profile, run the job again) need the app token.
 
 @app.get("/api/profile")
-def read_profile(db: Session = Depends(get_db)):
+def read_profile(_: None = Depends(require_app_token), db: Session = Depends(get_db)):
     p = get_or_create_profile(db)
     return {
         "interests": p.interests,

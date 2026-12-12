@@ -14,6 +14,7 @@ const summaryEl = document.getElementById('summary');
 const articlesEl = document.getElementById('articles');
 const metaEl = document.getElementById('meta');
 const historyEl = document.getElementById('history');
+const profileCard = document.querySelector('.profile-card');
 
 function getToken() { return localStorage.getItem('app_token') || ''; }
 function setToken(t) { localStorage.setItem('app_token', t); }
@@ -51,6 +52,8 @@ function applyMode() {
   interestsEl.readOnly = !owner;
   excludeEl.readOnly = !owner;
   tokenSummary.textContent = owner ? 'Owner: signed in' : 'Owner sign-in';
+  // the interest profile is for the owner only
+  profileCard.hidden = !owner;
   if (!owner) {
     modeNote.hidden = false;
     modeNote.textContent = 'Read-only view. Everyone sees the same digest for the day. To run it again or change the profile, open “Owner sign-in” and paste your app token.';
@@ -179,7 +182,7 @@ async function runNow() {
 }
 
 function reloadAll() {
-  loadProfile();
+  if (hasToken()) loadProfile();
   loadHistory();
   loadDigestByDate(datePick.value);
 }

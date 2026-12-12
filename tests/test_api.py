@@ -34,9 +34,10 @@ def test_index_serves_ui(monkeypatch):
     assert "Daily News Digest" in r.text
 
 
-def test_profile_read_is_public(monkeypatch):
+def test_profile_is_owner_only(monkeypatch):
     client = make_client(monkeypatch)
-    r = client.get("/api/profile")
+    assert client.get("/api/profile").status_code == 401
+    r = client.get("/api/profile", headers=TOKEN)
     assert r.status_code == 200
     assert "interests" in r.json()
 
@@ -47,9 +48,8 @@ def test_profile_update_requires_token(monkeypatch):
     assert client.put("/api/profile", json=body).status_code == 401
     r = client.put("/api/profile", headers=TOKEN, json=body)
     assert r.status_code == 200
-    # everyone reads the same profile
-    assert client.get("/api/profile").json()["interests"] == "AI, cloud"
-    assert client.get("/api/profile").json()["exclude"] == "crypto"
+    assert client.get("/api/profile", headers=TOKEN).json()["interests"] == "AI, cloud"
+    assert client.get("/api/profile", headers=TOKEN).json()["exclude"] == "crypto"
 
 
 def test_digests_list_is_public(monkeypatch):

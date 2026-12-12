@@ -17,7 +17,7 @@ Single-user web app that auto-runs daily to fetch ~100 news articles from multip
 3. The LLM selects relevant items and writes a concise digest.
 4. The digest is stored for that day (viewable in the UI).
 
-Everyone who opens the site sees the same profile and the same day’s digest, with no token. Only the token holder can change the profile or run the job again; a run replaces that day’s digest for everybody.
+Everyone who opens the site sees the same day’s digest, with no token. The interest profile is only for the token holder, who can also change it or run the job again; a run replaces that day’s digest for everybody.
 
 ## Environment variables
 See `.env.example`. Required: `DATABASE_URL`, `APP_TOKEN`, `CRON_SECRET`. The LLM defaults to Groq (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`).
@@ -49,8 +49,8 @@ Open http://localhost:8000. Enter your `APP_TOKEN` in the UI, save your profile,
 |---|---|---|
 | `GET /` | none | The single-page UI |
 | `GET /api/health` | none | Health check |
-| `GET /api/profile` | none | Read the shared interest profile |
-| `PUT /api/profile` | `X-App-Token` | Update the profile |
+| `GET /api/profile` | `X-App-Token` | Read the interest profile (owner) |
+| `PUT /api/profile` | `X-App-Token` | Update the profile (owner) |
 | `GET /api/digests` | none | List day records, latest first |
 | `GET /api/digests/{date}` | none | One day’s digest |
 | `POST /api/run?force=1` | `X-App-Token` | Run today’s digest now |
