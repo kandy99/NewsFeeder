@@ -83,6 +83,11 @@ def test_daily_job_accepts_app_token(monkeypatch):
     r = client.post("/api/jobs/daily", headers=TOKEN)
     assert r.status_code == 200
     assert calls == [False]
+    # the same token in the URL is what the cron service uses
+    r = client.get("/api/jobs/daily", params={"token": TOKEN["X-App-Token"]})
+    assert r.status_code == 200
+    r = client.get("/api/jobs/daily", params={"token": "wrong"})
+    assert r.status_code == 401
 
 
 def test_daily_job_requires_cron_secret(monkeypatch):
