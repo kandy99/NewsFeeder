@@ -3,6 +3,7 @@ services:
     name: news-digest
     runtime: python
     plan: free
+    autoDeployTrigger: commit
     region: singapore
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
