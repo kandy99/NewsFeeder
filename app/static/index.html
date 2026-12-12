@@ -2,49 +2,58 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#f6f7fb" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="News Digest" />
   <title>Daily News Digest</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <div class="page">
     <header class="header">
-      <div>
+      <div class="brand">
         <h1>Daily News Digest</h1>
         <p class="sub">Your interests, filtered by AI — every day.</p>
       </div>
       <div class="header-actions">
-        <input id="token" type="password" placeholder="App token" />
+        <label class="field token-field">App token
+          <input id="token" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your app token" />
+        </label>
         <button id="saveToken" class="secondary">Save token</button>
       </div>
     </header>
 
-    <section class="card">
-      <h2>Interest profile</h2>
-      <p class="hint">Tell the AI what matters to you. It will pick relevant stories from ~100 articles.</p>
-      <label>Interests (topics, keywords, comma or line separated)
-        <textarea id="interests" rows="3" placeholder="e.g. AI, cloud, India tech policy, startups"></textarea>
-      </label>
-      <label>Exclude (optional)
-        <input id="exclude" type="text" placeholder="e.g. crypto, celebrity gossip" />
-      </label>
-      <div class="row">
-        <button id="saveProfile">Save profile</button>
-        <span id="profileStatus" class="status"></span>
+    <details class="card profile-card" open>
+      <summary><h2>Interest profile</h2></summary>
+      <div class="profile-body">
+        <p class="hint">Tell the AI what matters to you. It will pick relevant stories from ~100 articles.</p>
+        <label class="field">Interests (topics, keywords, comma or line separated)
+          <textarea id="interests" rows="3" placeholder="e.g. AI, cloud, India tech policy, startups"></textarea>
+        </label>
+        <label class="field">Exclude (optional)
+          <input id="exclude" type="text" placeholder="e.g. crypto, celebrity gossip" />
+        </label>
+        <div class="row">
+          <button id="saveProfile">Save profile</button>
+          <span id="profileStatus" class="status"></span>
+        </div>
       </div>
-    </section>
+    </details>
 
     <section class="card">
-      <div class="row space">
-        <h2>Digest</h2>
-        <div class="row">
+      <h2>Digest</h2>
+      <div class="toolbar">
+        <label class="field">Day
           <input id="datePick" type="date" />
+        </label>
+        <div class="toolbar-actions">
           <button id="runNow">Run now</button>
           <button id="refresh" class="secondary">Refresh</button>
         </div>
       </div>
       <div id="meta" class="meta"></div>
-      <div id="summary" class="summary">No digest loaded yet. Save your profile, then click “Run now”.</div>
+      <div id="summary" class="summary">No digest loaded yet. Save your profile, then tap “Run now”.</div>
       <h3>Relevant articles</h3>
       <div id="articles" class="articles"></div>
     </section>
