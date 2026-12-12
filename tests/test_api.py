@@ -71,6 +71,20 @@ def test_run_requires_token(monkeypatch):
     assert client.post("/api/run", params={"token": "wrong"}).status_code == 401
 
 
+def test_daily_job_accepts_app_token(monkeypatch):
+    client = make_client(monkeypatch)
+    calls = []
+
+    def fake_run(db, settings, now=None, force=False):
+        calls.append(force)
+        return {"status": "ok"}
+
+    monkeypatch.setattr("app.main.run_digest", fake_run)
+    r = client.post("/api/jobs/daily", headers=TOKEN)
+    assert r.status_code == 200
+    assert calls == [False]
+
+
 def test_daily_job_requires_cron_secret(monkeypatch):
     client = make_client(monkeypatch)
     r = client.get("/api/jobs/daily")

@@ -41,7 +41,7 @@ Open http://localhost:8000. Enter your `APP_TOKEN` in the UI, save your profile,
    ```
    uvicorn app.main:app --host 0.0.0.0 --port $PORT
    ```
-4. **cron-job.org (free):** create a job that calls `https://<your-app>.onrender.com/api/jobs/daily?token=<CRON_SECRET>` once per day at your preferred time.
+4. **cron-job.org (free):** create a job that calls `https://<your-app>.onrender.com/api/jobs/daily?token=<CRON_SECRET>` once per day at your preferred time. Your app token works there too.
 5. Open the app, enter the app token, set your interest profile, click “Run now”.
 
 ## API
@@ -54,7 +54,7 @@ Open http://localhost:8000. Enter your `APP_TOKEN` in the UI, save your profile,
 | `GET /api/digests` | none | List day records, latest first |
 | `GET /api/digests/{date}` | none | One day’s digest |
 | `POST /api/run?force=1` | `X-App-Token` | Run today’s digest now |
-| `GET|POST /api/jobs/daily?token=...` | `CRON_SECRET` | Cron-triggered run, idempotent per day |
+| `GET|POST /api/jobs/daily?token=...` | `CRON_SECRET` or `APP_TOKEN` | Cron-triggered run, idempotent per day |
 
 ## Tests
 ```bash

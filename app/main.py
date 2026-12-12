@@ -49,7 +49,10 @@ def require_cron_token(
     settings: Settings = Depends(get_settings),
 ):
     supplied = x_cron_token or token
-    if not supplied or supplied != settings.cron_secret:
+    # The daily job accepts CRON_SECRET, or the app token the owner already knows.
+    allowed = {settings.cron_secret, settings.app_token}
+    allowed.discard("")
+    if not supplied or supplied not in allowed:
         raise HTTPException(status_code=401, detail="unauthorized")
 
 
