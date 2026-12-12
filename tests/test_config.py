@@ -8,7 +8,7 @@ def test_settings_defaults(monkeypatch):
     # clear optional LLM/provider vars to assert defaults
     for k in ["LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY", "NEWSAPI_KEY", "GNEWS_KEY", "MAX_ARTICLES", "TIMEZONE"]:
         monkeypatch.delenv(k, raising=False)
-    s = Settings()
+    s = Settings(_env_file=None)
     assert s.llm_base_url == "https://api.groq.com/openai/v1"
     assert s.llm_model == "llama-3.1-8b-instant"
     assert s.max_articles == 100
