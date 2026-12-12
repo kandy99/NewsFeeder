@@ -73,7 +73,6 @@ function renderDigest(d) {
   }
   summaryEl.textContent = d.summary || '(no summary)';
   const bits = [`Status: ${d.status}`, `Scanned: ${d.raw_count}`, `Selected: ${d.selected_count}`];
-  if (d.model_used) bits.push(`Model: ${d.model_used}`);
   if (d.error) bits.push(`Error: ${d.error}`);
   metaEl.innerHTML = bits.map(b => `<span>${escapeHtml(b)}</span>`).join('');
 
@@ -83,10 +82,14 @@ function renderDigest(d) {
     return;
   }
   articlesEl.innerHTML = `<ol class="stories">${items.map(a => {
-    const meta = ['source', 'provider', 'published_at'].map(k => a[k]).filter(Boolean).join(' · ');
+    const meta = [a.source, a.published_at].filter(Boolean).join(' · ');
+    const score = (a.importance || a.confidence)
+      ? `<div class="score">Importance ${a.importance ?? '-'}/5 · Confidence ${a.confidence ?? '-'}%</div>`
+      : '';
     const link = escapeAttr(a.url || '');
     const label = escapeHtml(a.title || a.url || 'Untitled');
     return `<li class="story">
+      ${score}
       ${a.why_relevant ? `<div class="why">${escapeHtml(a.why_relevant)}</div>` : ''}
       <a class="cite" href="${link}" target="_blank" rel="noopener noreferrer">${label}</a>
       ${meta ? `<div class="meta-line">${escapeHtml(meta)}</div>` : ''}

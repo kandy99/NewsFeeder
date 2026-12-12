@@ -74,6 +74,19 @@ def fetch_all_providers(queries: list[str], settings: Any) -> list[Article]:
 WHY_MAX = 200
 
 
+IMPORTANCE_MIN, IMPORTANCE_MAX = 1, 5
+CONFIDENCE_MIN, CONFIDENCE_MAX = 0, 100
+
+
+def _whole_score(value: Any, low: int, high: int, default: int) -> int:
+    """Keep a model score inside its range, and use the default for junk."""
+    try:
+        number = int(round(float(value)))
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, number))
+
+
 def _merge_relevance(articles: list[Article], relevant: list[dict]) -> list[dict]:
     """Attach the model's reason to the real article. The model answers with an id."""
     by_url = {a.url: a for a in articles}
@@ -98,7 +111,11 @@ def _merge_relevance(articles: list[Article], relevant: list[dict]) -> list[dict
         if len(why) > WHY_MAX:
             why = why[: WHY_MAX - 1].rstrip(" ,;:") + "…"
         d["why_relevant"] = why
+        d["importance"] = _whole_score(r.get("importance"), IMPORTANCE_MIN, IMPORTANCE_MAX, 3)
+        d["confidence"] = _whole_score(r.get("confidence"), CONFIDENCE_MIN, CONFIDENCE_MAX, 50)
         out.append(d)
+    # the reader sees the important stories first
+    out.sort(key=lambda d: (d["importance"], d["confidence"]), reverse=True)
     return out
 
 
@@ -219,7 +236,6 @@ def digest_to_dict(row: Digest) -> dict:
         "articles": row.articles or [],
         "raw_count": row.raw_count,
         "selected_count": row.selected_count,
-        "model_used": row.model_used,
         "error": row.error,
         "created_at": row.created_at.isoformat() if row.created_at else None,
     }
