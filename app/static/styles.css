@@ -38,6 +38,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .pill.error { border-color: #f2d7d5; color: var(--bad); }
 .footer { color: var(--muted); font-size: 12px; margin-top: 8px; }
 .error-text { color: var(--bad); }
+.needs-token { border-color: var(--bad); box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.12); }
 
 /* Interest profile folds away so the digest comes first on a phone */
 .profile-card summary { cursor: pointer; list-style: none; }
