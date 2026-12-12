@@ -10,7 +10,7 @@ def test_settings_defaults(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     s = Settings(_env_file=None)
     assert s.llm_base_url == "https://api.groq.com/openai/v1"
-    assert s.llm_model == "llama-3.1-8b-instant"
+    assert s.llm_model == "openai/gpt-oss-20b"
     assert s.max_articles == 100
     assert s.timezone == "UTC"
     assert s.newsapi_key == ""

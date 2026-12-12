@@ -1,29 +1,35 @@
 from __future__ import annotations
 import json
+import re
+import time
 import httpx
 from typing import Any
 
 SYSTEM_PROMPT = """You are a personal news editor. Given a user's interest profile and a list of news articles, pick only the articles that are relevant to the profile and write a concise daily digest.
 Return STRICT JSON only (no markdown) with this shape:
-{"summary": "<3-8 sentence digest>", "relevant": [{"title": "...", "url": "...", "why_relevant": "<one short sentence>"}]}
+{"summary": "<3-8 sentence digest>", "relevant": [{"id": <article id number>, "why_relevant": "<one short sentence>"}]}
 Rules:
 - Be selective: include only clearly relevant items.
 - If nothing is relevant, return an empty relevant list and a short summary saying so.
-- Do not invent articles or URLs; only use URLs from the provided list.
+- Use only ids from the provided list. Do not invent articles or ids.
 - Keep it factual and concise."""
+
+# Free LLM tiers cap tokens per minute. Keep the prompt small.
+MAX_SNIPPET = 200
+MAX_TITLE = 160
 
 
 def build_messages(interests: str, exclude: str, articles: list[dict]) -> list[dict[str, str]]:
-    # keep prompt compact: only the fields the model needs
+    # keep prompt compact: only the fields the model needs, with short ids instead of long URLs
     compact = [
         {
-            "title": a.get("title", ""),
-            "url": a.get("url", ""),
-            "source": a.get("source", ""),
-            "published_at": a.get("published_at", ""),
-            "snippet": (a.get("snippet") or "")[:300],
+            "id": a.get("id", i),
+            "title": (a.get("title") or "")[:MAX_TITLE],
+            "source": (a.get("source") or "")[:60],
+            "published_at": a.get("published_at") or "",
+            "snippet": (a.get("snippet") or "")[:MAX_SNIPPET],
         }
-        for a in articles
+        for i, a in enumerate(articles)
     ]
     user = (
         f"USER INTEREST PROFILE:\n{interests or '(none)'}\n\n"
@@ -51,6 +57,20 @@ def parse_llm_json(text: str) -> dict[str, Any]:
     return json.loads(t)
 
 
+def parse_retry_after(resp: httpx.Response, default: float = 20.0, cap: float = 65.0) -> float:
+    """Read how long the provider asks us to wait when a rate or size limit is hit."""
+    header = resp.headers.get("retry-after")
+    if header:
+        try:
+            return min(float(header), cap)
+        except ValueError:
+            pass
+    match = re.search(r"try again in ([0-9.]+)s", resp.text or "")
+    if match:
+        return min(float(match.group(1)) + 1.0, cap)
+    return default
+
+
 def summarize_articles(
     *,
     base_url: str,
@@ -60,6 +80,7 @@ def summarize_articles(
     exclude: str,
     articles: list[dict],
     timeout: float = 60.0,
+    max_attempts: int = 4,
 ) -> dict[str, Any]:
     if not api_key:
         raise ValueError("LLM_API_KEY is not configured")
@@ -71,13 +92,19 @@ def summarize_articles(
     }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
     last_err: Exception | None = None
-    for _ in range(2):  # 1 retry
+    for _ in range(max_attempts):
         try:
             resp = httpx.post(url, json=payload, headers=headers, timeout=timeout)
+            if resp.status_code in (413, 429):
+                # token-per-minute limit on free tiers: wait as the provider asks, then retry
+                time.sleep(parse_retry_after(resp))
+                last_err = RuntimeError(f"rate limit: {resp.text[:200]}")
+                continue
             resp.raise_for_status()
             data = resp.json()
             content = data["choices"][0]["message"]["content"]
             return parse_llm_json(content)
         except Exception as e:
             last_err = e
+            time.sleep(2)
     raise last_err  # type: ignore[misc]

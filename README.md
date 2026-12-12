@@ -60,7 +60,8 @@ python -m pytest
 
 ## Notes
 - Render free services sleep when idle; the first request (or the cron wake) may take ~30–60s.
-- Free LLM tiers require a (free) API key and have rate/size limits. The app keeps prompts compact (title/snippet).
+- Free LLM tiers require a (free) API key and have rate/size limits. The app sends articles in batches of 10, with a short id instead of the long article URL, and waits then retries when a limit is hit. A full run can take a few minutes.
+- Default model is `openai/gpt-oss-20b` on Groq. The older `llama-3.1-8b-instant` is no longer served.
 - If the LLM fails, the day’s record is still stored with an error status and the unfiltered article list.
 - A manual run always stores today’s (timezone-based) day key; run with `force=1` to regenerate an existing day.
 - No secrets are committed; use env vars on Render.

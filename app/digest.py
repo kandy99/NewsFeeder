@@ -71,20 +71,67 @@ def fetch_all_providers(queries: list[str], settings: Any) -> list[Article]:
 
 
 def _merge_relevance(articles: list[Article], relevant: list[dict]) -> list[dict]:
+    """Attach the model's reason to the real article. The model answers with an id."""
     by_url = {a.url: a for a in articles}
+    seen: set[str] = set()
     out: list[dict] = []
     for r in relevant or []:
-        url = (r.get("url") or "").strip()
-        base = by_url.get(url)
-        if not base:
-            # try loose match by title
+        base = None
+        idx = r.get("id")
+        if isinstance(idx, int) and 0 <= idx < len(articles):
+            base = articles[idx]
+        if base is None:
+            url = (r.get("url") or "").strip()
+            base = by_url.get(url)
+        if base is None:
             title = (r.get("title") or "").strip().lower()
             base = next((a for a in articles if a.title.lower() == title), None)
-        if base:
-            d = base.to_dict()
-            d["why_relevant"] = (r.get("why_relevant") or "").strip()
-            out.append(d)
+        if base is None or base.url in seen:
+            continue
+        seen.add(base.url)
+        d = base.to_dict()
+        d["why_relevant"] = (r.get("why_relevant") or "").strip()
+        out.append(d)
     return out
+
+
+LLM_BATCH_SIZE = 10
+
+
+def summarize_articles_batched(
+    *, base_url: str, api_key: str, model: str, interests: str, exclude: str, articles: list[dict]
+) -> dict:
+    """Ask the LLM about small batches, so free-tier request size limits hold."""
+    summaries: list[str] = []
+    relevant: list[dict] = []
+    errors: list[str] = []
+    for start in range(0, len(articles), LLM_BATCH_SIZE):
+        # stable ids save prompt tokens: the model sends an id back, not a long URL
+        chunk = [
+            {**a, "id": i}
+            for i, a in enumerate(articles[start : start + LLM_BATCH_SIZE], start=start)
+        ]
+        try:
+            result = summarize_articles(
+                base_url=base_url,
+                api_key=api_key,
+                model=model,
+                interests=interests,
+                exclude=exclude,
+                articles=chunk,
+            )
+        except Exception as e:
+            errors.append(str(e))
+            continue
+        text = (result.get("summary") or "").strip()
+        if text:
+            summaries.append(text)
+        relevant.extend(result.get("relevant") or [])
+    if not summaries and not relevant and errors:
+        raise RuntimeError(errors[0])
+    if errors and not summaries:
+        raise RuntimeError(errors[0])
+    return {"summary": " ".join(summaries), "relevant": relevant}
 
 
 def run_digest(db: Session, settings: Any, now: datetime | None = None, force: bool = False) -> dict:
@@ -107,7 +154,7 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
     model_used = settings.llm_model
 
     try:
-        result = summarize_articles(
+        result = summarize_articles_batched(
             base_url=settings.llm_base_url,
             api_key=settings.llm_api_key,
             model=settings.llm_model,

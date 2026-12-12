@@ -7,3 +7,9 @@ venv/
 
 # local sqlite dev db
 *.db
+.neon
+.env.local
+
+# neon cli local context
+.neon
+.env.local
