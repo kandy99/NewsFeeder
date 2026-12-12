@@ -16,18 +16,23 @@
         <h1>Daily News Digest</h1>
         <p class="sub">Your interests, filtered by AI — every day.</p>
       </div>
-      <div class="header-actions">
-        <label class="field token-field">App token
-          <input id="token" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your app token" />
-        </label>
-        <button id="saveToken" class="secondary">Save token</button>
-      </div>
+      <details class="token-box" id="tokenBox">
+        <summary id="tokenSummary">Owner sign-in</summary>
+        <div class="header-actions">
+          <label class="field token-field">App token
+            <input id="token" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your app token" />
+          </label>
+          <button id="saveToken" class="secondary">Save token</button>
+        </div>
+      </details>
     </header>
+
+    <p id="modeNote" class="mode-note" hidden></p>
 
     <details class="card profile-card" open>
       <summary><h2>Interest profile</h2></summary>
       <div class="profile-body">
-        <p class="hint">Tell the AI what matters to you. It will pick relevant stories from ~100 articles.</p>
+        <p class="hint">The topics the AI looks for in about 100 articles a day. Everyone sees this same list.</p>
         <label class="field">Interests (topics, keywords, comma or line separated)
           <textarea id="interests" rows="3" placeholder="e.g. AI, cloud, India tech policy, startups"></textarea>
         </label>
@@ -53,7 +58,7 @@
         </div>
       </div>
       <div id="meta" class="meta"></div>
-      <div id="summary" class="summary">No digest loaded yet. Save your profile, then tap “Run now”.</div>
+      <div id="summary" class="summary">Loading today's digest...</div>
       <h3>Relevant articles</h3>
       <div id="articles" class="articles"></div>
     </section>

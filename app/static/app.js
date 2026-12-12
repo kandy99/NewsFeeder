@@ -1,5 +1,8 @@
 const tokenInput = document.getElementById('token');
 const saveTokenBtn = document.getElementById('saveToken');
+const tokenBox = document.getElementById('tokenBox');
+const tokenSummary = document.getElementById('tokenSummary');
+const modeNote = document.getElementById('modeNote');
 const interestsEl = document.getElementById('interests');
 const excludeEl = document.getElementById('exclude');
 const saveProfileBtn = document.getElementById('saveProfile');
@@ -14,6 +17,7 @@ const historyEl = document.getElementById('history');
 
 function getToken() { return localStorage.getItem('app_token') || ''; }
 function setToken(t) { localStorage.setItem('app_token', t); }
+function hasToken() { return getToken().length > 0; }
 function headers() {
   const h = { 'Content-Type': 'application/json' };
   const t = getToken();
@@ -39,6 +43,24 @@ function todayStr() {
 function escapeHtml(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function escapeAttr(s) { return escapeHtml(s).replace(/'/g, '&#39;'); }
 
+/* Visitors read the same digest. Only the owner (token) can run it or edit. */
+function applyMode() {
+  const owner = hasToken();
+  runNowBtn.disabled = !owner;
+  saveProfileBtn.disabled = !owner;
+  interestsEl.readOnly = !owner;
+  excludeEl.readOnly = !owner;
+  tokenSummary.textContent = owner ? 'Owner: signed in' : 'Owner sign-in';
+  if (!owner) {
+    modeNote.hidden = false;
+    modeNote.innerHTML = 'Read-only view. Everyone sees the same digest for the day. To run it again or change the profile, open “Owner sign-in” and paste your app token.';
+    if (!profileStatus.textContent) profileStatus.textContent = '';
+  } else {
+    modeNote.hidden = true;
+    modeNote.innerHTML = '';
+  }
+}
+
 function renderDigest(d) {
   if (!d) { summaryEl.textContent = 'No digest for this day.'; articlesEl.innerHTML = ''; metaEl.textContent = ''; return; }
   summaryEl.textContent = d.summary || '(no summary)';
@@ -59,31 +81,29 @@ function renderDigest(d) {
 
 function tokenProblem(message) {
   const text = String(message || '').toLowerCase();
-  if (text.includes('unauthorized') || text.includes('401') || text.includes('token')) {
-    profileStatus.innerHTML = '<span class="error-text">Token missing or wrong. Paste your app token at the top, then tap “Save token”.</span>';
+  if (text.includes('unauthorized') || text.includes('401')) {
+    profileStatus.innerHTML = '<span class="error-text">That token is wrong. Open “Owner sign-in” and paste the correct app token.</span>';
     tokenInput.classList.add('needs-token');
     return true;
   }
   return false;
 }
 
-function clearTokenProblem() {
-  tokenInput.classList.remove('needs-token');
-}
+function clearTokenProblem() { tokenInput.classList.remove('needs-token'); }
 
 async function loadProfile() {
   try {
     const p = await api('/api/profile');
     interestsEl.value = p.interests || '';
     excludeEl.value = p.exclude || '';
-    profileStatus.textContent = 'Profile loaded.';
-    clearTokenProblem();
+    profileStatus.textContent = '';
   } catch (e) {
-    if (!tokenProblem(e.message)) profileStatus.textContent = 'Could not load profile: ' + e.message;
+    profileStatus.textContent = 'Could not load profile: ' + e.message;
   }
 }
 
 async function saveProfile() {
+  if (!hasToken()) { applyMode(); return; }
   saveProfileBtn.disabled = true;
   profileStatus.textContent = 'Saving...';
   try {
@@ -91,7 +111,7 @@ async function saveProfile() {
     profileStatus.textContent = 'Saved.';
   } catch (e) {
     if (!tokenProblem(e.message)) profileStatus.textContent = 'Save failed: ' + e.message;
-  } finally { saveProfileBtn.disabled = false; }
+  } finally { saveProfileBtn.disabled = !hasToken(); }
 }
 
 async function loadHistory() {
@@ -109,7 +129,6 @@ async function loadHistory() {
       loadHistory();
     }));
   } catch (e) {
-    if (tokenProblem(e.message)) { historyEl.innerHTML = '<span class="status">Enter your app token to see past days.</span>'; return; }
     historyEl.innerHTML = `<span class="error-text">Could not load history: ${escapeHtml(e.message)}</span>`;
   }
 }
@@ -120,14 +139,20 @@ async function loadDigestByDate(day) {
     const d = await api('/api/digests/' + encodeURIComponent(day));
     renderDigest(d);
   } catch (e) {
-    if (tokenProblem(e.message)) { summaryEl.textContent = 'Enter your app token to see this day.'; articlesEl.innerHTML = ''; metaEl.textContent = ''; return; }
-    summaryEl.textContent = 'No digest for this day. (' + e.message + ')';
+    if (String(e.message).includes('404') || /not found/i.test(e.message)) {
+      summaryEl.textContent = 'No digest for this day yet.';
+      articlesEl.innerHTML = '';
+      metaEl.textContent = '';
+      return;
+    }
+    summaryEl.textContent = 'Could not load this day. (' + e.message + ')';
     articlesEl.innerHTML = '';
     metaEl.textContent = '';
   }
 }
 
 async function runNow() {
+  if (!hasToken()) { applyMode(); return; }
   runNowBtn.disabled = true;
   metaEl.textContent = 'Running... fetching and summarizing news (can take a few minutes).';
   try {
@@ -136,9 +161,9 @@ async function runNow() {
     renderDigest(d);
     await loadHistory();
   } catch (e) {
-    if (tokenProblem(e.message)) { metaEl.innerHTML = '<span class="error-text">Enter your app token first.</span>'; return; }
+    if (tokenProblem(e.message)) { metaEl.innerHTML = '<span class="error-text">A valid token is needed to run.</span>'; return; }
     metaEl.innerHTML = `<span class="error-text">Run failed: ${escapeHtml(e.message)}</span>`;
-  } finally { runNowBtn.disabled = false; }
+  } finally { runNowBtn.disabled = !hasToken(); }
 }
 
 function reloadAll() {
@@ -149,20 +174,15 @@ function reloadAll() {
 
 function saveToken() {
   setToken(tokenInput.value.trim());
-  profileStatus.textContent = getToken() ? 'Token saved on this device.' : 'Token cleared.';
+  clearTokenProblem();
+  applyMode();
+  profileStatus.textContent = hasToken() ? 'Token saved on this device.' : '';
   reloadAll();
 }
 
-/* Keep the token in this browser: save it as it is typed, so a reload or a
-   closed tab does not ask for it again. */
-tokenInput.addEventListener('input', () => {
-  setToken(tokenInput.value.trim());
-  clearTokenProblem();
-});
-tokenInput.addEventListener('change', () => {
-  if (tokenInput.value.trim() !== getToken()) saveToken();
-  else reloadAll();
-});
+/* The token stays in this browser only. */
+tokenInput.addEventListener('input', () => { setToken(tokenInput.value.trim()); clearTokenProblem(); });
+tokenInput.addEventListener('change', () => { if (hasToken()) saveToken(); else applyMode(); });
 tokenInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') { e.preventDefault(); tokenInput.blur(); saveToken(); }
 });
@@ -175,9 +195,5 @@ datePick.addEventListener('change', () => { loadDigestByDate(datePick.value); lo
 
 tokenInput.value = getToken();
 datePick.value = todayStr();
-if (getToken()) {
-  reloadAll();
-} else {
-  profileStatus.innerHTML = '<span class="status">Paste your app token above once. This browser will remember it.</span>';
-  loadDigestByDate(datePick.value);
-}
+applyMode();
+reloadAll();

@@ -63,8 +63,11 @@ def health():
     return {"ok": True}
 
 
+# Reading is open: everybody sees the same profile and the same day's digest.
+# Writing (edit the profile, run the job again) needs the app token.
+
 @app.get("/api/profile")
-def read_profile(_: None = Depends(require_app_token), db: Session = Depends(get_db)):
+def read_profile(db: Session = Depends(get_db)):
     p = get_or_create_profile(db)
     return {
         "interests": p.interests,
@@ -88,13 +91,13 @@ def update_profile(body: ProfileIn, _: None = Depends(require_app_token), db: Se
 
 
 @app.get("/api/digests")
-def list_digests(_: None = Depends(require_app_token), db: Session = Depends(get_db)):
+def list_digests(db: Session = Depends(get_db)):
     rows = db.query(Digest).order_by(Digest.date.desc()).limit(90).all()
     return [digest_to_dict(r) for r in rows]
 
 
 @app.get("/api/digests/{day}")
-def get_digest(day: str, _: None = Depends(require_app_token), db: Session = Depends(get_db)):
+def get_digest(day: str, db: Session = Depends(get_db)):
     from datetime import date as date_type
 
     try:

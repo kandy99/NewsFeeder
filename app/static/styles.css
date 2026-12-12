@@ -73,3 +73,18 @@ button:disabled { opacity: 0.6; cursor: default; }
 @media (display-mode: standalone) {
   .page { padding-top: max(14px, env(safe-area-inset-top)); padding-bottom: max(40px, env(safe-area-inset-bottom)); }
 }
+
+/* Owner sign-in: folded away, the page is readable without it */
+.token-box { font-size: 14px; color: var(--muted); }
+.token-box summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; font-size: 15px; color: var(--ink); }
+.token-box summary::-webkit-details-marker { display: none; }
+.token-box summary::after { content: "▾"; color: var(--muted); }
+.token-box[open] summary::after { content: "▴"; }
+.token-box[open] { width: 100%; }
+.token-box .header-actions { margin-top: 10px; }
+.mode-note { background: #eef4ff; border: 1px solid #d6e2fb; color: #2d3a4a; font-size: 13px; border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; line-height: 1.5; }
+
+@media (max-width: 640px) {
+  .token-box, .token-box[open] { width: 100%; }
+  .mode-note { font-size: 14px; }
+}

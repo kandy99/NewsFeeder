@@ -1,5 +1,7 @@
 from fastapi.testclient import TestClient
 
+TOKEN = {"X-App-Token": "test-app"}
+
 
 def make_client(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "sqlite+pysqlite:///:memory:")
@@ -32,29 +34,41 @@ def test_index_serves_ui(monkeypatch):
     assert "Daily News Digest" in r.text
 
 
-def test_profile_requires_token(monkeypatch):
+def test_profile_read_is_public(monkeypatch):
     client = make_client(monkeypatch)
     r = client.get("/api/profile")
-    assert r.status_code == 401
-    r = client.get("/api/profile", headers={"X-App-Token": "test-app"})
     assert r.status_code == 200
     assert "interests" in r.json()
 
 
-def test_profile_update_and_read(monkeypatch):
+def test_profile_update_requires_token(monkeypatch):
     client = make_client(monkeypatch)
-    r = client.put("/api/profile", headers={"X-App-Token": "test-app"}, json={"interests": "AI, cloud", "exclude": "crypto"})
+    body = {"interests": "AI, cloud", "exclude": "crypto"}
+    assert client.put("/api/profile", json=body).status_code == 401
+    r = client.put("/api/profile", headers=TOKEN, json=body)
     assert r.status_code == 200
-    r = client.get("/api/profile", headers={"X-App-Token": "test-app"})
-    assert r.json()["interests"] == "AI, cloud"
-    assert r.json()["exclude"] == "crypto"
+    # everyone reads the same profile
+    assert client.get("/api/profile").json()["interests"] == "AI, cloud"
+    assert client.get("/api/profile").json()["exclude"] == "crypto"
 
 
-def test_digests_empty(monkeypatch):
+def test_digests_list_is_public(monkeypatch):
     client = make_client(monkeypatch)
-    r = client.get("/api/digests", headers={"X-App-Token": "test-app"})
+    r = client.get("/api/digests")
     assert r.status_code == 200
     assert r.json() == []
+
+
+def test_missing_digest_day_is_404(monkeypatch):
+    client = make_client(monkeypatch)
+    assert client.get("/api/digests/2020-01-01").status_code == 404
+    assert client.get("/api/digests/not-a-date").status_code == 400
+
+
+def test_run_requires_token(monkeypatch):
+    client = make_client(monkeypatch)
+    assert client.post("/api/run").status_code == 401
+    assert client.post("/api/run", params={"token": "wrong"}).status_code == 401
 
 
 def test_daily_job_requires_cron_secret(monkeypatch):
