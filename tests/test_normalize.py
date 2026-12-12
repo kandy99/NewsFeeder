@@ -1,4 +1,4 @@
-from app.providers.base import Article, dedupe_articles, cap_articles
+from app.providers.base import Article, dedupe_articles, cap_articles, normalize_url
 
 
 def test_dedupe_by_url_and_title():
@@ -19,3 +19,9 @@ def test_dedupe_by_url_and_title():
 def test_cap_articles():
     items = [Article(title=f"T{i}", url=f"https://x.com/{i}", source="s", published_at="", snippet="", provider="rss") for i in range(10)]
     assert len(cap_articles(items, 3)) == 3
+
+
+def test_normalize_url_strips_tracking_and_blanks():
+    assert normalize_url("https://A.com/1/?utm_source=x&fbclid=z#frag") == "https://a.com/1"
+    assert normalize_url("") == ""
+    assert normalize_url("   ") == ""
