@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, Depends, Header, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from app.config import get_settings, Settings
+from app.db import Base, make_engine, make_session_factory
+from app.models import Digest
+from app.digest import get_or_create_profile, run_digest, digest_to_dict
+
+settings = get_settings()
+engine, SessionLocal = make_session_factory(settings.database_url)
+Base.metadata.create_all(engine)
+
+app = FastAPI(title="News Digest")
+
+STATIC_DIR = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+def require_app_token(
+    x_app_token: Optional[str] = Header(default=None),
+    token: Optional[str] = Query(default=None),
+    settings: Settings = Depends(get_settings),
+):
+    supplied = x_app_token or token
+    if not supplied or supplied != settings.app_token:
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+
+def require_cron_token(
+    token: Optional[str] = Query(default=None),
+    x_cron_token: Optional[str] = Header(default=None),
+    settings: Settings = Depends(get_settings),
+):
+    supplied = x_cron_token or token
+    if not supplied or supplied != settings.cron_secret:
+        raise HTTPException(status_code=401, detail="unauthorized")
+
+
+class ProfileIn(BaseModel):
+    interests: str = ""
+    exclude: str = ""
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/api/profile")
+def read_profile(_: None = Depends(require_app_token), db: Session = Depends(get_db)):
+    p = get_or_create_profile(db)
+    return {
+        "interests": p.interests,
+        "exclude": p.exclude,
+        "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+    }
+
+
+@app.put("/api/profile")
+def update_profile(body: ProfileIn, _: None = Depends(require_app_token), db: Session = Depends(get_db)):
+    p = get_or_create_profile(db)
+    p.interests = body.interests
+    p.exclude = body.exclude
+    db.commit()
+    db.refresh(p)
+    return {
+        "interests": p.interests,
+        "exclude": p.exclude,
+        "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+    }
+
+
+@app.get("/api/digests")
+def list_digests(_: None = Depends(require_app_token), db: Session = Depends(get_db)):
+    rows = db.query(Digest).order_by(Digest.date.desc()).limit(90).all()
+    return [digest_to_dict(r) for r in rows]
+
+
+@app.get("/api/digests/{day}")
+def get_digest(day: str, _: None = Depends(require_app_token), db: Session = Depends(get_db)):
+    from datetime import date as date_type
+
+    try:
+        d = date_type.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid date, use YYYY-MM-DD")
+    row = db.query(Digest).filter_by(date=d).one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="not found")
+    return digest_to_dict(row)
+
+
+@app.post("/api/run")
+def run_now(
+    force: bool = Query(default=False),
+    _: None = Depends(require_app_token),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    now = datetime.now(timezone.utc)
+    return run_digest(db, settings, now=now, force=force)
+
+
+@app.api_route("/api/jobs/daily", methods=["GET", "POST"])
+def run_daily(
+    force: bool = Query(default=False),
+    _: None = Depends(require_cron_token),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+):
+    now = datetime.now(timezone.utc)
+    result = run_digest(db, settings, now=now, force=force)
+    return {"ok": result.get("status") == "ok", "digest": result}
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html")

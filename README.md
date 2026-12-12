@@ -1,0 +1,66 @@
+# Daily News Digest (AI-filtered)
+
+Single-user web app that auto-runs daily to fetch ~100 news articles from multiple providers, uses a free OpenAI-compatible LLM to pick what’s relevant to your saved interest profile, and stores a day-by-day digest you can browse.
+
+**All free:** Render + cron-job.org + Neon Postgres + Groq (default) + Google News RSS.
+
+## Features
+- Multiple news providers: Google News RSS (no key, default) + optional NewsAPI / GNews.
+- AI relevance + summarization via any OpenAI-compatible API (default Groq free tier; also Gemini / NVIDIA NIM / OpenRouter).
+- Saved interest profile (topics/keywords/exclude).
+- Auto daily run (cron) + “Run now” button.
+- Day-by-day digest record stored in Postgres.
+
+## How it works
+1. A scheduler hits `/api/jobs/daily?token=...` once per day.
+2. The app loads your profile, fetches and dedupes up to ~100 articles from enabled providers.
+3. The LLM selects relevant items and writes a concise digest.
+4. The digest is stored for that day (viewable in the UI).
+
+## Environment variables
+See `.env.example`. Required: `DATABASE_URL`, `APP_TOKEN`, `CRON_SECRET`. The LLM defaults to Groq (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`).
+
+## Local run
+```bash
+python -m venv .venv
+.venv\Scripts\activate   # Windows
+pip install -r requirements.txt
+copy .env.example .env   # then edit values (or use a local sqlite URL)
+uvicorn app.main:app --reload --port 8000
+```
+Open http://localhost:8000. Enter your `APP_TOKEN` in the UI, save your profile, click “Run now”.
+
+> For a local quick start, use sqlite: `DATABASE_URL=sqlite+pysqlite:///./local.db`
+
+## Deploy (all free)
+1. **Neon (free Postgres):** create a project, copy the connection string as `DATABASE_URL` (use the `postgresql+psycopg://...` form; keep `sslmode=require`).
+2. **Groq (free LLM key):** https://console.groq.com → create an API key → set `LLM_API_KEY`. (Or use Gemini AI Studio / NVIDIA NIM / OpenRouter by changing `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`.)
+3. **Render (free web service):** connect your GitHub repo, set env vars, start command:
+   ```
+   uvicorn app.main:app --host 0.0.0.0 --port $PORT
+   ```
+4. **cron-job.org (free):** create a job that calls `https://<your-app>.onrender.com/api/jobs/daily?token=<CRON_SECRET>` once per day at your preferred time.
+5. Open the app, enter the app token, set your interest profile, click “Run now”.
+
+## API
+| Route | Auth | What it does |
+|---|---|---|
+| `GET /` | none | The single-page UI |
+| `GET /api/health` | none | Health check |
+| `GET /api/profile`, `PUT /api/profile` | `X-App-Token` | Read or update the profile |
+| `GET /api/digests` | `X-App-Token` | List day records, latest first |
+| `GET /api/digests/{date}` | `X-App-Token` | One day’s digest |
+| `POST /api/run?force=1` | `X-App-Token` | Run today’s digest now |
+| `GET|POST /api/jobs/daily?token=...` | `CRON_SECRET` | Cron-triggered run, idempotent per day |
+
+## Tests
+```bash
+python -m pytest
+```
+
+## Notes
+- Render free services sleep when idle; the first request (or the cron wake) may take ~30–60s.
+- Free LLM tiers require a (free) API key and have rate/size limits. The app keeps prompts compact (title/snippet).
+- If the LLM fails, the day’s record is still stored with an error status and the unfiltered article list.
+- A manual run always stores today’s (timezone-based) day key; run with `force=1` to regenerate an existing day.
+- No secrets are committed; use env vars on Render.
