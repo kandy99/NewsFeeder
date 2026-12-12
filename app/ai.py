@@ -7,9 +7,11 @@ from typing import Any
 
 SYSTEM_PROMPT = """You are a personal news editor. Given a user's interest profile and a list of news articles, pick only the articles that are relevant to the profile and write a concise daily digest.
 Return STRICT JSON only (no markdown) with this shape:
-{"summary": "<3-8 sentence digest>", "relevant": [{"id": <article id number>, "why_relevant": "<one short sentence>"}]}
+{"summary": "<short overview>", "relevant": [{"id": <article id number>, "why_relevant": "<one short sentence>"}]}
 Rules:
+- The summary is an overview of at most 3 short sentences. Never list every story in it; the stories are shown as a list beside it.
 - Be selective: include only clearly relevant items.
+- why_relevant: one short sentence of 25 words or less that says why the story matters to the profile.
 - If nothing is relevant, return an empty relevant list and a short summary saying so.
 - Use only ids from the provided list. Do not invent articles or ids.
 - Keep it factual and concise."""

@@ -53,30 +53,42 @@ function applyMode() {
   tokenSummary.textContent = owner ? 'Owner: signed in' : 'Owner sign-in';
   if (!owner) {
     modeNote.hidden = false;
-    modeNote.innerHTML = 'Read-only view. Everyone sees the same digest for the day. To run it again or change the profile, open “Owner sign-in” and paste your app token.';
-    if (!profileStatus.textContent) profileStatus.textContent = '';
+    modeNote.textContent = 'Read-only view. Everyone sees the same digest for the day. To run it again or change the profile, open “Owner sign-in” and paste your app token.';
   } else {
     modeNote.hidden = true;
-    modeNote.innerHTML = '';
+    modeNote.textContent = '';
   }
 }
 
+/* One bullet per story, numbered, with its source as the link. */
 function renderDigest(d) {
-  if (!d) { summaryEl.textContent = 'No digest for this day.'; articlesEl.innerHTML = ''; metaEl.textContent = ''; return; }
+  if (!d) {
+    summaryEl.textContent = 'No digest for this day.';
+    articlesEl.innerHTML = '';
+    metaEl.textContent = '';
+    return;
+  }
   summaryEl.textContent = d.summary || '(no summary)';
-  const bits = [`Date: ${d.date}`, `Status: ${d.status}`, `Scanned: ${d.raw_count}`, `Selected: ${d.selected_count}`];
+  const bits = [`Status: ${d.status}`, `Scanned: ${d.raw_count}`, `Selected: ${d.selected_count}`];
   if (d.model_used) bits.push(`Model: ${d.model_used}`);
   if (d.error) bits.push(`Error: ${d.error}`);
   metaEl.innerHTML = bits.map(b => `<span>${escapeHtml(b)}</span>`).join('');
+
   const items = d.articles || [];
-  if (!items.length) { articlesEl.innerHTML = '<div class="status">No relevant articles.</div>'; return; }
-  articlesEl.innerHTML = items.map(a => `
-    <div class="article">
-      <a href="${escapeAttr(a.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(a.title || a.url)}</a>
-      <div class="meta-line">${escapeHtml([a.source, a.provider, a.published_at].filter(Boolean).join(' · '))}</div>
+  if (!items.length) {
+    articlesEl.innerHTML = '<div class="status">No relevant articles.</div>';
+    return;
+  }
+  articlesEl.innerHTML = `<ol class="stories">${items.map(a => {
+    const meta = ['source', 'provider', 'published_at'].map(k => a[k]).filter(Boolean).join(' · ');
+    const link = escapeAttr(a.url || '');
+    const label = escapeHtml(a.title || a.url || 'Untitled');
+    return `<li class="story">
       ${a.why_relevant ? `<div class="why">${escapeHtml(a.why_relevant)}</div>` : ''}
-    </div>
-  `).join('');
+      <a class="cite" href="${link}" target="_blank" rel="noopener noreferrer">${label}</a>
+      ${meta ? `<div class="meta-line">${escapeHtml(meta)}</div>` : ''}
+    </li>`;
+  }).join('')}</ol>`;
 }
 
 function tokenProblem(message) {

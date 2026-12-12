@@ -70,6 +70,10 @@ def fetch_all_providers(queries: list[str], settings: Any) -> list[Article]:
     return items
 
 
+# One line per story: a long reason turns the list back into a wall of text.
+WHY_MAX = 200
+
+
 def _merge_relevance(articles: list[Article], relevant: list[dict]) -> list[dict]:
     """Attach the model's reason to the real article. The model answers with an id."""
     by_url = {a.url: a for a in articles}
@@ -90,9 +94,27 @@ def _merge_relevance(articles: list[Article], relevant: list[dict]) -> list[dict
             continue
         seen.add(base.url)
         d = base.to_dict()
-        d["why_relevant"] = (r.get("why_relevant") or "").strip()
+        why = (r.get("why_relevant") or "").strip()
+        if len(why) > WHY_MAX:
+            why = why[: WHY_MAX - 1].rstrip(" ,;:") + "…"
+        d["why_relevant"] = why
         out.append(d)
     return out
+
+
+SUMMARY_MAX = 600
+
+
+def shorten_summary(text: str, limit: int = SUMMARY_MAX) -> str:
+    """Keep the overview short: cut at a sentence end once it gets long."""
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    if end > 120:
+        return cut[: end + 1].strip()
+    return cut.rstrip() + "…"
 
 
 LLM_BATCH_SIZE = 10
@@ -131,7 +153,7 @@ def summarize_articles_batched(
         raise RuntimeError(errors[0])
     if errors and not summaries:
         raise RuntimeError(errors[0])
-    return {"summary": " ".join(summaries), "relevant": relevant}
+    return {"summary": shorten_summary(" ".join(summaries)), "relevant": relevant}
 
 
 def run_digest(db: Session, settings: Any, now: datetime | None = None, force: bool = False) -> dict:

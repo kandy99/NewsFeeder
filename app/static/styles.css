@@ -88,3 +88,19 @@ button:disabled { opacity: 0.6; cursor: default; }
   .token-box, .token-box[open] { width: 100%; }
   .mode-note { font-size: 14px; }
 }
+
+/* One numbered bullet per story, the source is the citation */
+.summary.lead { padding: 0 0 12px; font-size: 15px; color: #2d3a4a; }
+.stories { margin: 8px 0 0; padding-left: 22px; }
+.story { margin-bottom: 16px; padding-left: 2px; }
+.story::marker { color: var(--muted); font-weight: 600; }
+.story .why { margin: 0 0 4px; font-size: 15px; color: var(--ink); line-height: 1.45; }
+.story a.cite { display: inline; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: none; }
+.story a.cite:hover { text-decoration: underline; }
+.story .meta-line { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+@media (max-width: 640px) {
+  .stories { padding-left: 20px; }
+  .story .why { font-size: 15.5px; }
+  .story a.cite { font-size: 14px; }
+}
