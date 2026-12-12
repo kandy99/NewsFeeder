@@ -1,4 +1,4 @@
-﻿from app.config import Settings
+from app.config import Settings
 
 
 def test_settings_defaults(monkeypatch):
