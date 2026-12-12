@@ -33,13 +33,21 @@ def get_db():
         db.close()
 
 
+def token_matches(supplied: Optional[str], settings: Settings) -> bool:
+    """Compare a token. A "+" pasted in a URL arrives as a space, so try that too."""
+    allowed = {settings.app_token, settings.cron_secret} - {""}
+    if not supplied:
+        return False
+    return supplied in allowed or supplied.replace(" ", "+") in allowed
+
+
 def require_app_token(
     x_app_token: Optional[str] = Header(default=None),
     token: Optional[str] = Query(default=None),
     settings: Settings = Depends(get_settings),
 ):
     supplied = x_app_token or token
-    if not supplied or supplied != settings.app_token:
+    if not token_matches(supplied, settings):
         raise HTTPException(status_code=401, detail="unauthorized")
 
 
@@ -50,10 +58,7 @@ def require_cron_token(
     settings: Settings = Depends(get_settings),
 ):
     supplied = x_cron_token or x_app_token or token
-    # The daily job accepts CRON_SECRET, or the app token the owner already knows.
-    allowed = {settings.cron_secret, settings.app_token}
-    allowed.discard("")
-    if not supplied or supplied not in allowed:
+    if not token_matches(supplied, settings):
         raise HTTPException(status_code=401, detail="unauthorized")
 
 

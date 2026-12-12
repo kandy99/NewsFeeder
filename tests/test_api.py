@@ -90,6 +90,22 @@ def test_daily_job_accepts_app_token(monkeypatch):
     assert r.status_code == 401
 
 
+def test_token_with_plus_pasted_in_a_url(monkeypatch):
+    client = make_client(monkeypatch)
+    monkeypatch.setattr("app.main.run_digest", lambda *a, **k: {"status": "ok"})
+    # "a+b=" pasted in a URL arrives as "a b="
+    from app.main import token_matches
+    from app.config import get_settings
+
+    settings = get_settings()
+    settings.app_token = "a+b="
+    assert token_matches("a b=", settings)
+    assert token_matches("a+b=", settings)
+    assert not token_matches("a b", settings)
+    assert not token_matches("", settings)
+    assert client.get("/api/jobs/daily", params={"token": "test-app"}).status_code == 200
+
+
 def test_daily_job_requires_cron_secret(monkeypatch):
     client = make_client(monkeypatch)
     r = client.get("/api/jobs/daily")
