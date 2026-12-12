@@ -1,4 +1,5 @@
-﻿from sqlalchemy import create_engine
+from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import sessionmaker, DeclarativeBase
 
 
@@ -7,10 +8,12 @@ class Base(DeclarativeBase):
 
 
 def make_engine(database_url: str):
-    connect_args = {}
+    kwargs = {"future": True, "pool_pre_ping": True}
     if database_url.startswith("sqlite"):
-        connect_args["check_same_thread"] = False
-    return create_engine(database_url, future=True, pool_pre_ping=True, connect_args=connect_args)
+        kwargs["connect_args"] = {"check_same_thread": False}
+        if ":memory:" in database_url:
+            kwargs["poolclass"] = StaticPool
+    return create_engine(database_url, **kwargs)
 
 
 def make_session_factory(database_url: str):

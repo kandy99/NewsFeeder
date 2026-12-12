@@ -1,8 +1,8 @@
-﻿from datetime import date
+from datetime import date
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.db import Base
+from app.db import Base, make_session_factory
 from app.models import Profile, Digest
 
 
@@ -36,3 +36,26 @@ def test_profile_and_digest_roundtrip():
     assert got_d.status == "ok"
     assert got_d.selected_count == 1
     assert got_d.articles[0]["url"] == "https://example.com/a"
+
+
+def test_session_factory_memory_sqlite_across_threads():
+    import threading
+
+    engine, SessionLocal = make_session_factory("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+    db = SessionLocal()
+    db.add(Profile(id=1, interests="x", exclude=""))
+    db.commit()
+    db.close()
+
+    result = {}
+
+    def worker():
+        s = SessionLocal()
+        result["interests"] = s.get(Profile, 1).interests
+        s.close()
+
+    t = threading.Thread(target=worker)
+    t.start()
+    t.join()
+    assert result["interests"] == "x"
