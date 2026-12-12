@@ -46,9 +46,10 @@ def require_app_token(
 def require_cron_token(
     token: Optional[str] = Query(default=None),
     x_cron_token: Optional[str] = Header(default=None),
+    x_app_token: Optional[str] = Header(default=None),
     settings: Settings = Depends(get_settings),
 ):
-    supplied = x_cron_token or token
+    supplied = x_cron_token or x_app_token or token
     # The daily job accepts CRON_SECRET, or the app token the owner already knows.
     allowed = {settings.cron_secret, settings.app_token}
     allowed.discard("")
