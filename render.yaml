@@ -25,9 +25,5 @@ services:
         value: openai/gpt-oss-20b
       - key: LLM_API_KEY
         sync: false
-      - key: NEWSAPI_KEY
-        sync: false
-      - key: GNEWS_KEY
-        sync: false
       - key: MAX_ARTICLES
         value: "100"
