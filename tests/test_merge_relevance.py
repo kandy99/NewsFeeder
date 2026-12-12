@@ -42,3 +42,15 @@ def test_merge_skips_unknown_and_duplicates():
     out = _merge_relevance(items, [{"id": 99}, {"id": 0, "why_relevant": "x"}, {"id": 0, "why_relevant": "y"}])
     assert len(out) == 1
     assert out[0]["why_relevant"] == "x"
+
+
+def test_merge_relevance_keeps_only_the_top_twelve():
+    items = [
+        Article(title=f"A{i}", url=f"https://a.com/{i}", source="S", published_at="", snippet="")
+        for i in range(20)
+    ]
+    relevant = [{"id": i, "importance": i % 5 + 1} for i in range(20)]
+    out = _merge_relevance(items, relevant)
+    assert len(out) == 12
+    # highest importance first
+    assert out[0]["importance"] >= out[-1]["importance"]

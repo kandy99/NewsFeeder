@@ -75,6 +75,8 @@ WHY_MAX = 200
 
 
 IMPORTANCE_MIN, IMPORTANCE_MAX = 1, 5
+# A digest of 70 stories is a pile again. Keep the top ones.
+MAX_STORIES = 12
 CONFIDENCE_MIN, CONFIDENCE_MAX = 0, 100
 
 
@@ -114,9 +116,9 @@ def _merge_relevance(articles: list[Article], relevant: list[dict]) -> list[dict
         d["importance"] = _whole_score(r.get("importance"), IMPORTANCE_MIN, IMPORTANCE_MAX, 3)
         d["confidence"] = _whole_score(r.get("confidence"), CONFIDENCE_MIN, CONFIDENCE_MAX, 50)
         out.append(d)
-    # the reader sees the important stories first
+    # the reader sees the important stories first, and only the best of them
     out.sort(key=lambda d: (d["importance"], d["confidence"]), reverse=True)
-    return out
+    return out[:MAX_STORIES]
 
 
 SUMMARY_MAX = 600
