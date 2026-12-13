@@ -149,6 +149,11 @@ def _run_digest_job(settings: Settings, now: datetime, force: bool) -> None:
             db.add(row)
         row.status = "running"
         row.summary = "Digest is running..."
+        row.articles = []
+        row.raw_count = 0
+        row.selected_count = 0
+        row.error = None
+        row.created_at = now
         db.commit()
     except Exception:
         import logging
