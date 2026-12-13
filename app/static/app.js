@@ -185,6 +185,9 @@ async function loadHistory() {
 }
 
 async function loadDigestByDate(day) {
+  // An empty date field used to request /api/digests/ (the whole list) and
+  // render it as one digest, which showed "Status: undefined".
+  if (!day) { day = todayStr(); datePick.value = day; }
   metaEl.textContent = 'Loading...';
   try {
     const d = await api('/api/digests/' + encodeURIComponent(day));
