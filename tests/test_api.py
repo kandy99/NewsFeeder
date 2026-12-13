@@ -17,6 +17,7 @@ def make_client(monkeypatch):
     # Base would make create_all() a no-op ("no such table: digests").
     import app.main as mainmod
     reload(mainmod)
+    mainmod.jobs.release()
     return TestClient(mainmod.app)
 
 
@@ -69,6 +70,51 @@ def test_run_requires_token(monkeypatch):
     client = make_client(monkeypatch)
     assert client.post("/api/run").status_code == 401
     assert client.post("/api/run", params={"token": "wrong"}).status_code == 401
+
+
+def test_job_status_is_owner_only(monkeypatch):
+    client = make_client(monkeypatch)
+    assert client.get("/api/jobs/status").status_code == 401
+    r = client.get("/api/jobs/status", headers=TOKEN)
+    assert r.status_code == 200
+    assert r.json()["running"] is False
+
+
+def test_run_now_starts_a_background_job(monkeypatch):
+    client = make_client(monkeypatch)
+    calls = []
+
+    def fake_run(db, settings, now=None, force=False):
+        calls.append(force)
+        return {"status": "ok", "error": None}
+
+    monkeypatch.setattr("app.main.run_digest", fake_run)
+    # force=1 so an existing day record cannot short-circuit the run
+    r = client.post("/api/run", params={"force": 1}, headers=TOKEN)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["started"] is True
+    assert body["running"] is True
+    assert calls == [True]
+    # TestClient finishes background tasks before returning, so the slot is free
+    state = client.get("/api/jobs/status", headers=TOKEN).json()
+    assert state["running"] is False
+    assert state["status"] == "ok"
+
+
+def test_run_now_does_not_start_twice(monkeypatch):
+    client = make_client(monkeypatch)
+    from app.main import jobs
+
+    jobs.try_start("2026-06-10")
+    try:
+        r = client.post("/api/run", params={"force": 1}, headers=TOKEN)
+        assert r.status_code == 200
+        body = r.json()
+        assert body["started"] is False
+        assert body["running"] is True
+    finally:
+        jobs.release()
 
 
 def test_daily_job_accepts_app_token(monkeypatch):

@@ -1,5 +1,5 @@
 from __future__ import annotations
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Iterable
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import re
@@ -13,6 +13,9 @@ class Article:
     published_at: str = ""
     snippet: str = ""
     provider: str = ""
+    # how many other outlets covered the same event, and which ones
+    also_covered: int = 0
+    also_sources: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -67,7 +70,18 @@ def dedupe_articles(items: Iterable[Article]) -> list[Article]:
         if nt:
             seen_titles.add(nt)
         # store normalized url
-        out.append(Article(title=(a.title or "").strip(), url=nu or (a.url or "").strip(), source=a.source, published_at=a.published_at, snippet=a.snippet, provider=a.provider))
+        out.append(
+            Article(
+                title=(a.title or "").strip(),
+                url=nu or (a.url or "").strip(),
+                source=a.source,
+                published_at=a.published_at,
+                snippet=a.snippet,
+                provider=a.provider,
+                also_covered=getattr(a, "also_covered", 0),
+                also_sources=list(getattr(a, "also_sources", []) or []),
+            )
+        )
     return out
 
 

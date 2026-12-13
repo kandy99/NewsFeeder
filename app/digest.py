@@ -12,7 +12,8 @@ from app.providers.base import Article, dedupe_articles, cap_articles
 from app.providers.rss import fetch_rss
 from app.providers.newsapi import fetch_newsapi
 from app.providers.gnews import fetch_gnews
-from app.ai import summarize_articles
+from app.ai import summarize_articles, dedupe_stories
+from app.clustering import collapse_articles, collapse_story_dicts, merge_editor_groups
 
 
 def day_key(now: datetime, tz_name: str) -> date:
@@ -89,7 +90,11 @@ def _whole_score(value: Any, low: int, high: int, default: int) -> int:
     return max(low, min(high, number))
 
 
-def _merge_relevance(articles: list[Article], relevant: list[dict]) -> list[dict]:
+def _merge_relevance(
+    articles: list[Article],
+    relevant: list[dict],
+    limit: int | None = MAX_STORIES,
+) -> list[dict]:
     """Attach the model's reason to the real article. The model answers with an id."""
     by_url = {a.url: a for a in articles}
     seen: set[str] = set()
@@ -118,7 +123,7 @@ def _merge_relevance(articles: list[Article], relevant: list[dict]) -> list[dict
         out.append(d)
     # the reader sees the important stories first, and only the best of them
     out.sort(key=lambda d: (d["importance"], d["confidence"]), reverse=True)
-    return out[:MAX_STORIES]
+    return out[:limit] if limit is not None else out
 
 
 SUMMARY_MAX = 600
@@ -175,6 +180,61 @@ def summarize_articles_batched(
     return {"summary": shorten_summary(" ".join(summaries)), "relevant": relevant}
 
 
+def _editor_stories(selected: list[dict]) -> list[dict]:
+    """Compact candidate list for the final event-grouping call."""
+    return [
+        {
+            "id": i,
+            "title": (story.get("title") or "")[:120],
+            "source": (story.get("source") or "")[:60],
+            "importance": story.get("importance"),
+            "confidence": story.get("confidence"),
+        }
+        for i, story in enumerate(selected)
+    ]
+
+
+def finalize_stories(
+    selected: list[dict],
+    *,
+    settings: Any,
+    summary: str,
+) -> tuple[list[dict], str]:
+    """Remove same-event candidates and keep the most important events.
+
+    The per-batch model calls cannot see duplicates that landed in different
+    batches. One small final call sees all candidates at once and groups them
+    by event. If that call fails, a deterministic pass still removes obvious
+    duplicates, so a provider hiccup never leaves the duplicate wall behind.
+    """
+    if len(selected) <= 1:
+        return selected[:MAX_STORIES], summary
+
+    if len(selected) >= 3:
+        try:
+            result = dedupe_stories(
+                base_url=settings.llm_base_url,
+                api_key=settings.llm_api_key,
+                model=settings.llm_model,
+                stories=_editor_stories(selected),
+            )
+            grouped = merge_editor_groups(
+                selected,
+                result.get("stories") or [],
+                limit=MAX_STORIES,
+            )
+            # A sensible editor keeps the distinct events. If it collapsed a
+            # large candidate list to one or two stories, treat it as broken.
+            minimum = 1 if len(selected) <= 3 else 3
+            if grouped and len(grouped) >= minimum:
+                new_summary = (result.get("summary") or "").strip()
+                return grouped, shorten_summary(new_summary) if new_summary else summary
+        except Exception:
+            pass
+
+    return collapse_story_dicts(selected, limit=MAX_STORIES), summary
+
+
 def run_digest(db: Session, settings: Any, now: datetime | None = None, force: bool = False) -> dict:
     now = now or datetime.now(timezone.utc)
     dkey = day_key(now, settings.timezone)
@@ -186,7 +246,11 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
     profile = get_or_create_profile(db)
     queries = build_queries(profile.interests, profile.exclude)
     raw = fetch_all_providers(queries, settings)
-    items = cap_articles(dedupe_articles(raw), settings.max_articles)
+    deduped = dedupe_articles(raw)
+    # Different outlets word the same event differently. Collapse those before
+    # the cap, otherwise one event can fill the first 100 slots from one query
+    # and hide every other topic. Then keep the LLM input bounded.
+    items = cap_articles(collapse_articles(deduped), settings.max_articles)
 
     status = "ok"
     summary = ""
@@ -204,13 +268,19 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
             articles=[a.to_dict() for a in items],
         )
         summary = (result.get("summary") or "").strip()
-        selected = _merge_relevance(items, result.get("relevant") or [])
+        candidates = _merge_relevance(
+            items, result.get("relevant") or [], limit=None
+        )
+        selected, summary = finalize_stories(
+            candidates, settings=settings, summary=summary
+        )
     except Exception as e:
         status = "error"
         error = str(e)
         # fallback: keep raw (undecorated) list so the day's record isn't lost
         summary = "AI summarization failed. Showing unfiltered articles."
-        selected = [a.to_dict() for a in items]
+        fallback = [a.to_dict() for a in items]
+        selected = collapse_story_dicts(fallback, limit=MAX_STORIES)
 
     if existing:
         row = existing
@@ -221,7 +291,7 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
     row.status = status
     row.summary = summary
     row.articles = selected
-    row.raw_count = len(items)
+    row.raw_count = len(deduped)
     row.selected_count = len(selected)
     row.model_used = model_used
     row.error = error

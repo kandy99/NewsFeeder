@@ -98,6 +98,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .story a.cite { display: inline; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: none; }
 .story a.cite:hover { text-decoration: underline; }
 .story .meta-line { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.story .also { font-size: 12px; color: var(--muted); margin-top: 4px; font-style: italic; }
 .story .score { font-size: 12px; color: var(--muted); letter-spacing: 0.02em; margin: 0 0 2px; }
 
 @media (max-width: 640px) {

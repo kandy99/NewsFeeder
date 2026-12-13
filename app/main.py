@@ -10,10 +10,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app import jobs
 from app.config import get_settings, Settings
 from app.db import Base, make_engine, make_session_factory
 from app.models import Digest
-from app.digest import get_or_create_profile, run_digest, digest_to_dict
+from app.digest import get_or_create_profile, run_digest, digest_to_dict, day_key
 
 settings = get_settings()
 engine, SessionLocal = make_session_factory(settings.database_url)
@@ -119,15 +120,80 @@ def get_digest(day: str, db: Session = Depends(get_db)):
     return digest_to_dict(row)
 
 
+def _run_digest_job(settings: Settings, now: datetime, force: bool) -> None:
+    """The actual slow work, outside the HTTP request."""
+    db = SessionLocal()
+    try:
+        result = run_digest(db, settings, now=now, force=force)
+        jobs.finish(ok=result.get("status") != "error", error=result.get("error"))
+    except Exception:
+        import logging, traceback
+
+        logging.exception("digest run failed")
+        error = traceback.format_exc()[:2000]
+        jobs.finish(ok=False, error=error)
+        # Keep a record of the crash so the day page is not blank.
+        try:
+            dkey = day_key(now, settings.timezone)
+            row = db.query(Digest).filter_by(date=dkey).one_or_none()
+            if row is None:
+                row = Digest(date=dkey)
+                db.add(row)
+            row.status = "error"
+            row.summary = "Daily run crashed before finishing."
+            row.error = error
+            db.commit()
+        except Exception:
+            logging.exception("could not record the crash")
+    finally:
+        db.close()
+
+
+def _start_run(
+    settings: Settings,
+    now: datetime,
+    force: bool,
+    background_tasks: BackgroundTasks,
+) -> dict:
+    day = day_key(now, settings.timezone)
+    if not jobs.try_start(day.isoformat()):
+        return {
+            "ok": True,
+            "started": False,
+            "running": True,
+            "date": day.isoformat(),
+        }
+    # Return at once. The browser and cron-job.org both time out on a
+    # multi-minute request; they poll /api/jobs/status instead.
+    background_tasks.add_task(_run_digest_job, settings, now, force)
+    return {"ok": True, "started": True, "running": True, "date": day.isoformat()}
+
+
 @app.post("/api/run")
 def run_now(
     force: bool = Query(default=False),
+    background_tasks: BackgroundTasks = None,
     _: None = Depends(require_app_token),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
     now = datetime.now(timezone.utc)
-    return run_digest(db, settings, now=now, force=force)
+    day = day_key(now, settings.timezone)
+    existing = db.query(Digest).filter_by(date=day).one_or_none()
+    if existing is not None and not force:
+        return {
+            "ok": True,
+            "started": False,
+            "running": False,
+            "date": day.isoformat(),
+            "digest": digest_to_dict(existing),
+        }
+    return _start_run(settings, now, force, background_tasks)
+
+
+@app.get("/api/jobs/status")
+def job_status(_: None = Depends(require_app_token)):
+    return jobs.snapshot()
 
 
 @app.api_route("/api/jobs/daily", methods=["GET", "POST"])
@@ -139,44 +205,16 @@ def run_daily(
     settings: Settings = Depends(get_settings),
 ):
     now = datetime.now(timezone.utc)
-    try:
-        from zoneinfo import ZoneInfo
-
-        today = now.astimezone(ZoneInfo(settings.timezone)).date()
-    except Exception:
-        today = now.date()
+    today = day_key(now, settings.timezone)
     existing = db.query(Digest).filter_by(date=today).one_or_none()
     if existing is not None and not force:
-        return {"ok": True, "started": False, "digest": digest_to_dict(existing)}
-    # Run in the background so a slow wake-up or a long LLM run does not
-    # make the cron service time out and retry.
-    def _bg():
-        bg_db = SessionLocal()
-        try:
-            run_digest(bg_db, settings, now=now, force=force)
-        except Exception:
-            import logging, traceback
-
-            logging.exception("daily digest run failed")
-            try:
-                from app.digest import day_key as _day_key
-
-                dkey = _day_key(now, settings.timezone)
-                row = bg_db.query(Digest).filter_by(date=dkey).one_or_none()
-                if row is None:
-                    row = Digest(date=dkey)
-                    bg_db.add(row)
-                row.status = "error"
-                row.summary = "Daily run crashed before finishing."
-                row.error = traceback.format_exc()[:2000]
-                bg_db.commit()
-            except Exception:
-                logging.exception("could not record the crash")
-        finally:
-            bg_db.close()
-
-    background_tasks.add_task(_bg)
-    return {"ok": True, "started": True, "date": today.isoformat()}
+        return {
+            "ok": True,
+            "started": False,
+            "running": False,
+            "digest": digest_to_dict(existing),
+        }
+    return _start_run(settings, now, force, background_tasks)
 
 
 @app.get("/")

@@ -77,6 +77,44 @@ def test_run_digest_idempotent(monkeypatch):
     assert calls["n"] == 1  # second call reused existing digest
 
 
+def test_run_digest_collapses_same_event_before_the_llm(monkeypatch):
+    db = make_session()
+    db.add(Profile(id=1, interests="defence", exclude=""))
+    db.commit()
+
+    from app.providers.base import Article
+
+    monkeypatch.setattr(
+        "app.digest.fetch_all_providers",
+        lambda q, s: [
+            Article(
+                title="Rajnath Singh gets 'SHER', India's first 100% indigenous AK-203 rifle",
+                url="https://a.com/1",
+                source="India Today",
+                provider="rss",
+            ),
+            Article(
+                title="India Has A New 'SHER': First 100% Indigenous AK-203 Rifle Roars From Amethi",
+                url="https://b.com/2",
+                source="News18",
+                provider="rss",
+            ),
+        ],
+    )
+    seen = []
+
+    def fake_sum(**kwargs):
+        seen.extend(kwargs["articles"])
+        return {"summary": "one event", "relevant": [{"id": 0, "importance": 5}]}
+
+    monkeypatch.setattr("app.digest.summarize_articles", fake_sum)
+
+    result = run_digest(db, S(), now=datetime(2026, 6, 10, 12, 0, tzinfo=timezone.utc))
+    assert result["selected_count"] == 1
+    assert len(seen) == 1  # the LLM only saw one article for the event
+    assert result["articles"][0]["also_covered"] == 1
+
+
 def test_run_digest_llm_failure_keeps_raw(monkeypatch):
     db = make_session()
     db.add(Profile(id=1, interests="AI", exclude=""))

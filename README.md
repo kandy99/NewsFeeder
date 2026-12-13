@@ -7,15 +7,18 @@ Single-user web app that auto-runs daily to fetch ~100 news articles from multip
 ## Features
 - Multiple news providers: Google News RSS (no key, default) + optional NewsAPI / GNews.
 - AI relevance + summarization via any OpenAI-compatible API (default Groq free tier; also Gemini / NVIDIA NIM / OpenRouter).
+- Event-level deduplication: ten outlets covering the same story become one entry, with “Also reported by …”.
 - Saved interest profile (topics/keywords/exclude).
-- Auto daily run (cron) + “Run now” button.
+- Auto daily run (cron) + “Run now” button. Both return immediately; the page polls the job status.
 - Day-by-day digest record stored in Postgres.
 
 ## How it works
-1. A scheduler hits `/api/jobs/daily?token=...` once per day.
-2. The app loads your profile, fetches and dedupes up to ~100 articles from enabled providers.
-3. The LLM selects relevant items and writes a concise digest.
-4. The digest is stored for that day (viewable in the UI).
+1. A scheduler hits `/api/jobs/daily?token=...` once per day, or you click “Run now”.
+2. The app loads your profile, fetches up to ~100 articles, and removes exact copies.
+3. Same-event headlines are collapsed before the LLM sees them, so one event cannot fill the digest.
+4. The LLM selects relevant items in small batches and writes a concise digest.
+5. A final editor pass merges any remaining cross-batch duplicates and picks one story per event.
+6. The digest is stored for that day (viewable in the UI). Merged coverage is shown under the story.
 
 Everyone who opens the site sees the same day’s digest, with no token. The interest profile is only for the token holder, who can also change it or run the job again; a run replaces that day’s digest for everybody.
 
@@ -53,7 +56,8 @@ Open http://localhost:8000. Enter your `APP_TOKEN` in the UI, save your profile,
 | `PUT /api/profile` | `X-App-Token` | Update the profile (owner) |
 | `GET /api/digests` | none | List day records, latest first |
 | `GET /api/digests/{date}` | none | One day’s digest |
-| `POST /api/run?force=1` | `X-App-Token` | Run today’s digest now |
+| `POST /api/run?force=1` | `X-App-Token` | Start today’s digest in the background; returns at once |
+| `GET /api/jobs/status` | `X-App-Token` | Whether a run is in progress, plus its last result |
 | `GET|POST /api/jobs/daily?token=...` | `CRON_SECRET` or `APP_TOKEN` | Cron-triggered run, idempotent per day |
 
 ## Tests
@@ -63,7 +67,8 @@ python -m pytest
 
 ## Notes
 - Render free services sleep when idle; the first request (or the cron wake) may take ~30–60s.
-- Free LLM tiers require a (free) API key and have rate/size limits. The app sends articles in batches of 10, with a short id instead of the long article URL, and waits then retries when a limit is hit. A full run can take a few minutes.
+- Free LLM tiers require a (free) API key and have rate/size limits. The app sends articles in batches of 10, with a short id instead of the long article URL, and waits then retries when a limit is hit. A full run can take a few minutes, so it always runs in the background and the page polls `/api/jobs/status`.
+- Deduplication uses deterministic event signals first (model numbers such as `AK-203`, shared proper nouns, high title similarity). A final compact LLM call groups the remaining candidates, so cross-batch duplicates are caught too. If that call fails, the deterministic pass still runs.
 - Default model is `openai/gpt-oss-20b` on Groq. The older `llama-3.1-8b-instant` is no longer served.
 - If the LLM fails, the day’s record is still stored with an error status and the unfiltered article list.
 - A manual run always stores today’s (timezone-based) day key; run with `force=1` to regenerate an existing day.

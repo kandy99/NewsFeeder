@@ -88,11 +88,20 @@ function renderDigest(d) {
       : '';
     const link = escapeAttr(a.url || '');
     const label = escapeHtml(a.title || a.url || 'Untitled');
+    const names = Array.isArray(a.also_sources) ? a.also_sources.filter(Boolean) : [];
+    const also = Number(a.also_covered || 0) || names.length;
+    let coverage = '';
+    if (also > 0) {
+      const shown = names.slice(0, 3).map(escapeHtml).join(', ');
+      const extra = names.length > 3 ? ` +${names.length - 3} more` : '';
+      coverage = `<div class="also">Also reported by ${also} other outlet${also === 1 ? '' : 's'}${shown ? ': ' + shown + extra : ''}</div>`;
+    }
     return `<li class="story">
       ${score}
       ${a.why_relevant ? `<div class="why">${escapeHtml(a.why_relevant)}</div>` : ''}
       <a class="cite" href="${link}" target="_blank" rel="noopener noreferrer">${label}</a>
       ${meta ? `<div class="meta-line">${escapeHtml(meta)}</div>` : ''}
+      ${coverage}
     </li>`;
   }).join('')}</ol>`;
 }
@@ -169,19 +178,73 @@ async function loadDigestByDate(day) {
   }
 }
 
+let pollTimer = null;
+
+function stopPolling() {
+  if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+}
+
+function sleep(ms) { return new Promise(resolve => setTimeout(resolve, ms)); }
+
+async function pollJob(day) {
+  stopPolling();
+  runNowBtn.disabled = true;
+  const started = Date.now();
+  let failures = 0;
+  while (true) {
+    let state;
+    try {
+      state = await api('/api/jobs/status');
+      failures = 0;
+    } catch (e) {
+      if (tokenProblem(e.message)) throw e;
+      failures += 1;
+      if (failures >= 4) throw new Error('could not reach the server while the digest was running');
+    }
+    if (state && !state.running) {
+      if (state.status === 'error') {
+        metaEl.innerHTML = `<span class="error-text">Run failed: ${escapeHtml(state.error || 'the digest job stopped')}</span>`;
+      }
+      await loadDigestByDate(state.date || day || datePick.value);
+      await loadHistory();
+      return state;
+    }
+    const secs = Math.round((Date.now() - started) / 1000);
+    metaEl.textContent = `Running... ${secs}s. Fetching and summarizing news; this can take a few minutes.`;
+    await sleep(3000);
+  }
+}
+
 async function runNow() {
   if (!hasToken()) { applyMode(); return; }
   runNowBtn.disabled = true;
-  metaEl.textContent = 'Running... fetching and summarizing news (can take a few minutes).';
+  metaEl.textContent = 'Starting the digest...';
   try {
-    const d = await api('/api/run?force=1', { method: 'POST' });
-    datePick.value = d.date;
-    renderDigest(d);
-    await loadHistory();
+    const r = await api('/api/run?force=1', { method: 'POST' });
+    datePick.value = r.date || datePick.value;
+    if (r.digest) {
+      renderDigest(r.digest);
+      await loadHistory();
+      return;
+    }
+    await pollJob(r.date);
   } catch (e) {
     if (tokenProblem(e.message)) { metaEl.innerHTML = '<span class="error-text">A valid token is needed to run.</span>'; return; }
     metaEl.innerHTML = `<span class="error-text">Run failed: ${escapeHtml(e.message)}</span>`;
-  } finally { runNowBtn.disabled = !hasToken(); }
+  } finally {
+    stopPolling();
+    runNowBtn.disabled = !hasToken();
+  }
+}
+
+/* Opening the page while a run is already going should resume the progress view. */
+async function resumeRunningJob() {
+  if (!hasToken()) return;
+  try {
+    const state = await api('/api/jobs/status');
+    if (state && state.running) await pollJob(state.date);
+  } catch (e) { /* a missing status endpoint must not break reading */ }
+  finally { runNowBtn.disabled = !hasToken(); }
 }
 
 function reloadAll() {
@@ -196,6 +259,7 @@ function saveToken() {
   applyMode();
   profileStatus.textContent = hasToken() ? 'Token saved on this device.' : '';
   reloadAll();
+  resumeRunningJob();
 }
 
 /* The token stays in this browser only. */
@@ -215,3 +279,4 @@ tokenInput.value = getToken();
 datePick.value = todayStr();
 applyMode();
 reloadAll();
+resumeRunningJob();

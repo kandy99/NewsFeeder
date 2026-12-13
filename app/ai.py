@@ -14,9 +14,26 @@ Rules:
 - why_relevant: one short sentence of 25 words or less that says why the story matters to the profile.
 - importance: a whole number from 1 to 5. 5 = one of the two biggest stories of the day; 4 = important; 3 = useful; 2 = small; 1 = barely worth reading. Do not give 5 to many stories.
 - confidence: a whole number from 0 to 100. How sure you are that the story is relevant to the profile and that the facts in the title and snippet are correct. Use the full range; do not answer 100 every time.
+- Several articles may describe the SAME real-world event. Return only ONE of them: the most informative article. Never return two entries for the same event. Pick the clearest headline, not the longest one.
 - List the relevant stories from the most important to the least important.
+- At most two stories may have importance 5. If more look like big news, use 4 for the rest.
 - If nothing is relevant, return an empty relevant list and a short summary saying so.
 - Use only ids from the provided list. Do not invent articles or ids.
+- Keep it factual and concise."""
+
+DEDUPE_PROMPT = """You are the final editor of a personal daily news digest. The candidate list may contain several articles about the same real-world event, often from different outlets. Merge them.
+Return STRICT JSON only (no markdown) with this shape:
+{"summary": "<short overview>", "stories": [{"id": <best article id>, "duplicate_ids": [<other ids for the same event>], "why_relevant": "<one short sentence>", "importance": <1-5>, "confidence": <0-100>}]}
+Rules:
+- One story per event. Group every candidate about the same event under one entry and list all of its other ids in duplicate_ids. Never return two entries for the same event.
+- For each event, id must be the most informative article: the clearest headline and the best source.
+- Return 8 to 12 stories when that many distinct, important events exist; otherwise return every distinct event.
+- Order the stories from the most important to the least important.
+- summary: a thematic overview of at most 3 short sentences. Do not list every story.
+- importance: 1-5. At most two stories may be 5.
+- confidence: 0-100, calibrated. Do not answer 100 every time.
+- why_relevant: one short sentence of 25 words or less.
+- Use only ids from the candidate list. Do not invent articles or ids.
 - Keep it factual and concise."""
 
 # Free LLM tiers cap tokens per minute. Keep the prompt small.
@@ -44,6 +61,29 @@ def build_messages(interests: str, exclude: str, articles: list[dict]) -> list[d
     )
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": user},
+    ]
+
+
+def build_dedupe_messages(stories: list[dict]) -> list[dict[str, str]]:
+    """Compact prompt for the final one-story-per-event pass."""
+    compact = [
+        {
+            "id": s.get("id", i),
+            "title": (s.get("title") or "")[:MAX_TITLE],
+            "source": (s.get("source") or "")[:60],
+            "importance": s.get("importance"),
+            "confidence": s.get("confidence"),
+        }
+        for i, s in enumerate(stories)
+    ]
+    user = (
+        "CANDIDATE STORIES (JSON):\n"
+        f"{json.dumps(compact, ensure_ascii=False)}\n\n"
+        "Group the candidates by event, keep the best article per event, and return the STRICT JSON response."
+    )
+    return [
+        {"role": "system", "content": DEDUPE_PROMPT},
         {"role": "user", "content": user},
     ]
 
@@ -76,14 +116,12 @@ def parse_retry_after(resp: httpx.Response, default: float = 20.0, cap: float = 
     return default
 
 
-def summarize_articles(
+def _chat_json(
     *,
     base_url: str,
     api_key: str,
     model: str,
-    interests: str,
-    exclude: str,
-    articles: list[dict],
+    messages: list[dict[str, str]],
     timeout: float = 60.0,
     max_attempts: int = 4,
 ) -> dict[str, Any]:
@@ -92,7 +130,7 @@ def summarize_articles(
     url = base_url.rstrip("/") + "/chat/completions"
     payload = {
         "model": model,
-        "messages": build_messages(interests, exclude, articles),
+        "messages": messages,
         "temperature": 0.2,
     }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
@@ -113,3 +151,44 @@ def summarize_articles(
             last_err = e
             time.sleep(2)
     raise last_err  # type: ignore[misc]
+
+
+def summarize_articles(
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    interests: str,
+    exclude: str,
+    articles: list[dict],
+    timeout: float = 60.0,
+    max_attempts: int = 4,
+) -> dict[str, Any]:
+    return _chat_json(
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+        messages=build_messages(interests, exclude, articles),
+        timeout=timeout,
+        max_attempts=max_attempts,
+    )
+
+
+def dedupe_stories(
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    stories: list[dict],
+    timeout: float = 60.0,
+    max_attempts: int = 4,
+) -> dict[str, Any]:
+    """One final LLM pass that merges stories about the same event."""
+    return _chat_json(
+        base_url=base_url,
+        api_key=api_key,
+        model=model,
+        messages=build_dedupe_messages(stories),
+        timeout=timeout,
+        max_attempts=max_attempts,
+    )
