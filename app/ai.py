@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json
 import re
+import threading
 import time
 import httpx
 from typing import Any
@@ -102,6 +103,31 @@ def parse_llm_json(text: str) -> dict[str, Any]:
     return json.loads(t)
 
 
+# A model that says "out of quota" now will say it again for every batch.
+# Remember it for the rest of the run, so one dead model costs one call, not ten.
+_EXHAUSTED: set[tuple[str, str]] = set()
+_EXHAUSTED_LOCK = threading.Lock()
+
+
+class ModelExhausted(RuntimeError):
+    """This model will not answer again in this run: quota or request size."""
+
+
+def reset_exhausted() -> None:
+    with _EXHAUSTED_LOCK:
+        _EXHAUSTED.clear()
+
+
+def _mark_exhausted(base_url: str, model: str) -> None:
+    with _EXHAUSTED_LOCK:
+        _EXHAUSTED.add((base_url, model))
+
+
+def _is_exhausted(base_url: str, model: str) -> bool:
+    with _EXHAUSTED_LOCK:
+        return (base_url, model) in _EXHAUSTED
+
+
 def parse_retry_after(resp: httpx.Response, default: float = 10.0, cap: float = 15.0) -> float:
     """Read how long the provider asks us to wait when a rate or size limit is hit."""
     header = resp.headers.get("retry-after")
@@ -127,6 +153,8 @@ def _chat_json(
 ) -> dict[str, Any]:
     if not api_key:
         raise ValueError("LLM_API_KEY is not configured")
+    if _is_exhausted(base_url, model):
+        raise RuntimeError(f"daily limit: {model} is out of quota for this run")
     url = base_url.rstrip("/") + "/chat/completions"
     payload = {
         "model": model,
@@ -140,12 +168,19 @@ def _chat_json(
             resp = httpx.post(url, json=payload, headers=headers, timeout=timeout)
             if resp.status_code in (413, 429):
                 body = resp.text or ""
+                low = body.lower()
                 # A per-day limit will not clear by waiting: let the caller try
                 # the next model instead of wasting minutes on retries.
-                if "per day" in body.lower() or "TPD" in body or "tokens per day" in body.lower():
-                    raise RuntimeError(f"daily limit: {body[:200]}")
+                if "per day" in low or "TPD" in body or "tokens per day" in low:
+                    _mark_exhausted(base_url, model)
+                    raise ModelExhausted(f"daily limit: {body[:200]}")
+                # The request is too big for this model: every batch is the
+                # same size, so stop asking it.
+                if resp.status_code == 413 or "too large" in low or "request too large" in low:
+                    _mark_exhausted(base_url, model)
+                    raise ModelExhausted(f"request too large: {body[:200]}")
                 # token-per-minute limit on free tiers: wait as the provider asks, then retry
-                time.sleep(parse_retry_after(resp))
+                time.sleep(parse_retry_after(resp, default=5.0, cap=12.0))
                 last_err = RuntimeError(f"rate limit: {body[:200]}")
                 continue
             resp.raise_for_status()
@@ -153,6 +188,9 @@ def _chat_json(
             content = data["choices"][0]["message"]["content"]
             return parse_llm_json(content)
         except Exception as e:
+            # A dead model is not worth a second attempt or a wait.
+            if isinstance(e, ModelExhausted):
+                raise
             last_err = e
             time.sleep(2)
     raise last_err  # type: ignore[misc]

@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import logging
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, date, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -13,7 +16,9 @@ from app.providers.base import Article, dedupe_articles, cap_articles
 from app.providers.rss import fetch_rss
 from app.providers.newsapi import fetch_newsapi
 from app.providers.gnews import fetch_gnews
-from app.ai import summarize_articles, dedupe_stories, fallback_chain
+from app.ai import summarize_articles, dedupe_stories, fallback_chain, reset_exhausted
+
+logger = logging.getLogger(__name__)
 from app.clustering import collapse_articles, collapse_story_dicts, merge_editor_groups
 
 
@@ -51,24 +56,41 @@ def get_or_create_profile(db: Session) -> Profile:
     return p
 
 
+FETCH_WORKERS = 6
+
+
 def fetch_all_providers(queries: list[str], settings: Any) -> list[Article]:
-    items: list[Article] = []
+    """Fetch every feed at the same time.
+
+    Waiting for the feeds one by one made the run slow: a slow query added its
+    whole timeout to all the others.
+    """
+    jobs: list[tuple[str, str]] = []
     for q in queries:
         # RSS always on (no key)
-        try:
-            items.extend(fetch_rss(q))
-        except Exception:
-            pass
+        jobs.append(("rss", q))
         if getattr(settings, "newsapi_key", ""):
-            try:
-                items.extend(fetch_newsapi(q, settings.newsapi_key, max_items=settings.max_articles))
-            except Exception:
-                pass
+            jobs.append(("newsapi", q))
         if getattr(settings, "gnews_key", ""):
-            try:
-                items.extend(fetch_gnews(q, settings.gnews_key, max_items=settings.max_articles))
-            except Exception:
-                pass
+            jobs.append(("gnews", q))
+
+    def run(job: tuple[str, str]) -> list[Article]:
+        kind, q = job
+        try:
+            if kind == "rss":
+                return fetch_rss(q)
+            if kind == "newsapi":
+                return fetch_newsapi(q, settings.newsapi_key, max_items=settings.max_articles)
+            return fetch_gnews(q, settings.gnews_key, max_items=settings.max_articles)
+        except Exception:
+            return []
+
+    if not jobs:
+        return []
+    items: list[Article] = []
+    with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
+        for part in pool.map(run, jobs):
+            items.extend(part)
     return items
 
 
@@ -145,6 +167,11 @@ def shorten_summary(text: str, limit: int = SUMMARY_MAX) -> str:
 LLM_BATCH_SIZE = 10
 
 
+# Free tiers allow a few requests at once. Batches run side by side, so ten
+# batches take about three rounds instead of ten.
+LLM_WORKERS = 4
+
+
 def summarize_articles_batched(
     *,
     base_url: str,
@@ -156,50 +183,73 @@ def summarize_articles_batched(
     fallbacks: list[dict] | None = None,
 ) -> dict:
     """Ask the LLM about small batches, so free-tier request size limits hold."""
-    summaries: list[str] = []
-    relevant: list[dict] = []
-    errors: list[str] = []
-    for start in range(0, len(articles), LLM_BATCH_SIZE):
-        # stable ids save prompt tokens: the model sends an id back, not a long URL
+    chunks: list[tuple[int, list[dict]]] = []
+    for start_at in range(0, len(articles), LLM_BATCH_SIZE):
+        # stable ids save prompt tokens: the model sends an id back, not a URL
         chunk = [
             {**a, "id": i}
-            for i, a in enumerate(articles[start : start + LLM_BATCH_SIZE], start=start)
+            for i, a in enumerate(
+                articles[start_at : start_at + LLM_BATCH_SIZE], start=start_at
+            )
         ]
+        chunks.append((start_at, chunk))
+
+    def run(item: tuple[int, list[dict]]) -> tuple[int, dict | None, str | None]:
+        start_at, chunk = item
         try:
-            result = summarize_articles(
-                base_url=base_url,
-                api_key=api_key,
-                model=model,
-                interests=interests,
-                exclude=exclude,
-                articles=chunk,
+            return (
+                start_at,
+                summarize_articles(
+                    base_url=base_url,
+                    api_key=api_key,
+                    model=model,
+                    interests=interests,
+                    exclude=exclude,
+                    articles=chunk,
+                ),
+                None,
             )
         except Exception as e:
             # The main model is full or refusing: try the next model/provider.
-            result = None
+            error = str(e)
             for alt in fallbacks or []:
                 try:
-                    result = summarize_articles(
-                        base_url=alt["base_url"],
-                        api_key=alt["api_key"],
-                        model=alt["model"],
-                        interests=interests,
-                        exclude=exclude,
-                        articles=chunk,
+                    return (
+                        start_at,
+                        summarize_articles(
+                            base_url=alt["base_url"],
+                            api_key=alt["api_key"],
+                            model=alt["model"],
+                            interests=interests,
+                            exclude=exclude,
+                            articles=chunk,
+                        ),
+                        None,
                     )
-                    break
                 except Exception as alt_err:
-                    e = alt_err
-            if result is None:
-                errors.append(str(e))
-                continue
+                    error = str(alt_err)
+            return start_at, None, error
+
+    if len(chunks) <= 1:
+        results = [run(c) for c in chunks]
+    else:
+        with ThreadPoolExecutor(max_workers=LLM_WORKERS) as pool:
+            results = list(pool.map(run, chunks))
+    results.sort(key=lambda r: r[0])  # keep the day's order in the summary
+
+    summaries: list[str] = []
+    relevant: list[dict] = []
+    errors: list[str] = []
+    for _start, result, error in results:
+        if result is None:
+            errors.append(error or "the model did not answer")
+            continue
         text = (result.get("summary") or "").strip()
         if text:
             summaries.append(text)
         relevant.extend(result.get("relevant") or [])
-    if not summaries and not relevant and errors:
-        raise RuntimeError(errors[0])
-    if errors and not summaries:
+
+    if not summaries and errors:
         raise RuntimeError(errors[0])
     return {"summary": shorten_summary(" ".join(summaries)), "relevant": relevant}
 
@@ -326,6 +376,9 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
     # End any transaction the caller left open, then read and let it go again.
     # The work below takes minutes, and no connection may sit idle that long.
     db.rollback()
+    # A new run gives every model another chance.
+    reset_exhausted()
+    started = time.perf_counter()
     existing = db.query(Digest).filter_by(date=dkey).one_or_none()
     # A "running" row is the job's heartbeat and an "interrupted" one is a run
     # a restart killed. Neither is a finished digest, so they must not
@@ -341,6 +394,12 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
     db.rollback()
     queries = build_queries(interests, exclude)
     raw = fetch_all_providers(queries, settings)
+    logger.info(
+        "digest %s: %d articles fetched in %.1fs",
+        dkey,
+        len(raw),
+        time.perf_counter() - started,
+    )
     deduped = dedupe_articles(raw)
     # Different outlets word the same event differently. Collapse those before
     # the cap, otherwise one event can fill the first 100 slots from one query
@@ -363,12 +422,24 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
             articles=[a.to_dict() for a in items],
             fallbacks=fallback_chain(settings),
         )
+        logger.info(
+            "digest %s: model pass on %d articles in %.1fs",
+            dkey,
+            len(items),
+            time.perf_counter() - started,
+        )
         summary = (result.get("summary") or "").strip()
         candidates = _merge_relevance(
             items, result.get("relevant") or [], limit=None
         )
         selected, summary = finalize_stories(
             candidates, settings=settings, summary=summary
+        )
+        logger.info(
+            "digest %s: %d stories ready in %.1fs",
+            dkey,
+            len(selected),
+            time.perf_counter() - started,
         )
     except Exception as e:
         status = "error"
