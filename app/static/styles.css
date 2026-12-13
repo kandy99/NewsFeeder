@@ -108,5 +108,11 @@ button:disabled { opacity: 0.6; cursor: default; }
   .story a.cite { font-size: 14px; }
 }
 
+/* Run state: a cron run and an owner run both show here */
+.job-state { font-size: 13px; color: var(--muted); background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 0 14px; line-height: 1.5; }
+.job-state.running { border-color: #d6e2fb; background: #eef4ff; color: #2d3a4a; }
+.job-state.bad { border-color: #f2d7d5; background: #fdf3f2; color: var(--bad); }
+@media (max-width: 640px) { .job-state { font-size: 14px; } }
+
 /* The hidden attribute must win over any display rule. */
 [hidden] { display: none !important; }

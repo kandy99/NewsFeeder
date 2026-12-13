@@ -222,3 +222,20 @@ def test_daily_job_requires_cron_secret(monkeypatch):
     assert r.status_code == 401
     r = client.get("/api/jobs/daily", params={"token": "wrong"})
     assert r.status_code == 401
+
+
+def test_public_status_shows_the_run_without_the_error(monkeypatch):
+    client = make_client(monkeypatch)
+    from app import jobs
+
+    jobs.try_start("2026-12-13")
+    jobs.finish(ok=False, error="Traceback: internal path")
+    try:
+        r = client.get("/api/status")
+        assert r.status_code == 200
+        body = r.json()
+        assert body["running"] is False
+        assert body["status"] == "error"
+        assert "error" not in body
+    finally:
+        jobs.release()

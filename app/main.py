@@ -303,6 +303,22 @@ def job_status(_: None = Depends(require_app_token)):
     return jobs.snapshot()
 
 
+@app.get("/api/status")
+def public_status():
+    """Public run state, so every reader sees a cron run start and finish.
+
+    The error text stays private: it can hold a stack trace.
+    """
+    s = jobs.snapshot()
+    return {
+        "running": s["running"],
+        "status": s["status"],
+        "started_at": s["started_at"],
+        "finished_at": s["finished_at"],
+        "date": s["date"],
+    }
+
+
 @app.api_route("/api/jobs/daily", methods=["GET", "POST"])
 def run_daily(
     force: bool = Query(default=False),

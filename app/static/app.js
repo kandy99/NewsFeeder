@@ -15,6 +15,7 @@ const articlesEl = document.getElementById('articles');
 const metaEl = document.getElementById('meta');
 const historyEl = document.getElementById('history');
 const profileCard = document.querySelector('.profile-card');
+const jobStateEl = document.getElementById('jobState');
 
 function getToken() { return localStorage.getItem('app_token') || ''; }
 function setToken(t) { localStorage.setItem('app_token', t); }
@@ -279,14 +280,69 @@ async function runNow() {
   }
 }
 
-/* Opening the page while a run is already going should resume the progress view. */
-async function resumeRunningJob() {
-  if (!hasToken()) return;
-  try {
-    const state = await api('/api/jobs/status');
-    if (state && state.running) await pollJob(state.date);
-  } catch (e) { /* a missing status endpoint must not break reading */ }
-  finally { runNowBtn.disabled = !hasToken(); }
+/* Everyone can see whether the daily run is on, from the cron or from a click. */
+let jobWatchTimer = null;
+let lastJobRunning = false;
+
+function timeOf(iso) {
+  const d = new Date(iso || '');
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function renderJobState(s) {
+  jobStateEl.className = 'job-state';
+  if (!s) { jobStateEl.hidden = true; return; }
+  if (s.running) {
+    jobStateEl.hidden = false;
+    jobStateEl.className = 'job-state running';
+    const when = s.started_at ? ' since ' + timeOf(s.started_at) : '';
+    jobStateEl.textContent = 'Daily run in progress' + when + '. New stories replace the current ones when it finishes.';
+    return;
+  }
+  if (s.status === 'error') {
+    jobStateEl.hidden = false;
+    jobStateEl.className = 'job-state bad';
+    const when = s.finished_at ? ' at ' + timeOf(s.finished_at) : '';
+    jobStateEl.textContent = 'The last daily run failed' + when + '.'
+      + (hasToken() ? ' Pick that day in Day records to read the error.' : '');
+    return;
+  }
+  if (s.status === 'ok' && s.finished_at) {
+    jobStateEl.hidden = false;
+    jobStateEl.textContent = 'Last daily run finished at ' + timeOf(s.finished_at) + ' (' + (s.date || 'today') + ').';
+    return;
+  }
+  jobStateEl.hidden = true;
+}
+
+async function checkJob() {
+  if (jobWatchTimer) { clearTimeout(jobWatchTimer); jobWatchTimer = null; }
+  if (document.hidden) { scheduleJobCheck(60000); return; }
+  let s = null;
+  try { s = await api('/api/status'); } catch (e) { /* reading must not break */ }
+  if (s) {
+    renderJobState(s);
+    if (lastJobRunning && !s.running) {
+      // A run (cron or another tab) just ended: show the new stories.
+      if (!pollTimer) {
+        await loadDigestByDate(datePick.value || todayStr());
+        await loadHistory();
+      }
+    }
+    lastJobRunning = !!s.running;
+  }
+  scheduleJobCheck(s && s.running ? 5000 : 60000);
+}
+
+function scheduleJobCheck(ms) {
+  if (jobWatchTimer) clearTimeout(jobWatchTimer);
+  jobWatchTimer = setTimeout(checkJob, ms);
+}
+
+function startJobWatch() {
+  checkJob();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkJob(); });
 }
 
 function reloadAll() {
@@ -301,7 +357,7 @@ function saveToken() {
   applyMode();
   profileStatus.textContent = hasToken() ? 'Token saved on this device.' : '';
   reloadAll();
-  resumeRunningJob();
+  checkJob();
 }
 
 /* The token stays in this browser only. */
@@ -321,4 +377,4 @@ tokenInput.value = getToken();
 datePick.value = todayStr();
 applyMode();
 reloadAll();
-resumeRunningJob();
+startJobWatch();
