@@ -122,6 +122,23 @@ def get_digest(day: str, db: Session = Depends(get_db)):
 
 def _run_digest_job(settings: Settings, now: datetime, force: bool) -> None:
     """The actual slow work, outside the HTTP request."""
+    import os, threading, time, urllib.request
+
+    # Keep Render's free tier awake while we work: a background task is not an
+    # HTTP request, so without pings the instance suspends and the run dies.
+    def _keepalive():
+        port = os.environ.get("PORT", "8000")
+        url = f"http://127.0.0.1:{port}/api/health"
+        while True:
+            try:
+                urllib.request.urlopen(url, timeout=5).read()
+            except Exception:
+                pass
+            time.sleep(60)
+
+    ka = threading.Thread(target=_keepalive, daemon=True)
+    ka.start()
+
     db = SessionLocal()
     # Heartbeat row so we can tell the job actually started.
     try:

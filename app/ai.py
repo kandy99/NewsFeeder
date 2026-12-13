@@ -102,7 +102,7 @@ def parse_llm_json(text: str) -> dict[str, Any]:
     return json.loads(t)
 
 
-def parse_retry_after(resp: httpx.Response, default: float = 20.0, cap: float = 65.0) -> float:
+def parse_retry_after(resp: httpx.Response, default: float = 15.0, cap: float = 30.0) -> float:
     """Read how long the provider asks us to wait when a rate or size limit is hit."""
     header = resp.headers.get("retry-after")
     if header:
@@ -123,7 +123,7 @@ def _chat_json(
     model: str,
     messages: list[dict[str, str]],
     timeout: float = 60.0,
-    max_attempts: int = 4,
+    max_attempts: int = 3,
 ) -> dict[str, Any]:
     if not api_key:
         raise ValueError("LLM_API_KEY is not configured")
@@ -162,7 +162,7 @@ def summarize_articles(
     exclude: str,
     articles: list[dict],
     timeout: float = 60.0,
-    max_attempts: int = 4,
+    max_attempts: int = 3,
 ) -> dict[str, Any]:
     return _chat_json(
         base_url=base_url,
@@ -181,7 +181,7 @@ def dedupe_stories(
     model: str,
     stories: list[dict],
     timeout: float = 60.0,
-    max_attempts: int = 4,
+    max_attempts: int = 3,
 ) -> dict[str, Any]:
     """One final LLM pass that merges stories about the same event."""
     return _chat_json(
