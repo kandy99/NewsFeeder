@@ -35,6 +35,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .history { display: flex; gap: 8px; flex-wrap: wrap; }
 .pill { padding: 10px 14px; min-height: 40px; border-radius: 20px; border: 1px solid var(--line); background: #fafbfe; cursor: pointer; font-size: 14px; color: var(--ink); }
 .pill.active { border-color: var(--accent); color: var(--accent); background: #f0f5ff; }
+.pill.running { border-color: var(--accent); color: var(--accent); }
 .pill.error { border-color: #f2d7d5; color: var(--bad); }
 .footer { color: var(--muted); font-size: 12px; margin-top: 8px; }
 .error-text { color: var(--bad); }

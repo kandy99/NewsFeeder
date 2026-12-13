@@ -71,5 +71,6 @@ python -m pytest
 - Deduplication uses deterministic event signals first (model numbers such as `AK-203`, shared proper nouns, high title similarity). A final compact LLM call groups the remaining candidates, so cross-batch duplicates are caught too. If that call fails, the deterministic pass still runs.
 - Default model is `openai/gpt-oss-20b` on Groq. The older `llama-3.1-8b-instant` is no longer served.
 - If the LLM fails, the day’s record is still stored with an error status and the unfiltered article list.
+- A deploy or restart kills the in-process job. On startup, a leftover `running` row becomes `interrupted`; it is shown as such and the next daily or manual run retries it.
 - A manual run always stores today’s (timezone-based) day key; run with `force=1` to regenerate an existing day.
 - No secrets are committed; use env vars on Render.

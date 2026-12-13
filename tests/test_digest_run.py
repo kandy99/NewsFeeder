@@ -1,11 +1,18 @@
-from datetime import datetime, timezone, date
+from datetime import datetime, timezone, date, timedelta
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.db import Base
 from app.models import Profile, Digest
-from app.digest import run_digest
+from app.digest import (
+    INTERRUPTED_ERROR,
+    INTERRUPTED_MESSAGE,
+    RUN_STALE_AFTER_SECONDS,
+    digest_to_dict,
+    mark_running_as_interrupted,
+    run_digest,
+)
 
 
 def make_session():
@@ -171,3 +178,101 @@ def test_run_digest_llm_failure_keeps_raw(monkeypatch):
     assert row.status == "error"
     assert row.raw_count == 1
     assert len(row.articles) == 1  # raw fallback kept
+
+
+def test_digest_to_dict_marks_a_stale_running_row_interrupted():
+    db = make_session()
+    old = datetime.now(timezone.utc) - timedelta(seconds=RUN_STALE_AFTER_SECONDS + 60)
+    row = Digest(
+        date=date(2026, 6, 10),
+        status="running",
+        summary="Digest is running...",
+        created_at=old,
+    )
+    db.add(row)
+    db.commit()
+
+    body = digest_to_dict(row)
+
+    assert body["status"] == "interrupted"
+    assert body["summary"] == "Digest is running..."
+
+
+def test_digest_to_dict_keeps_a_fresh_running_row():
+    db = make_session()
+    row = Digest(
+        date=date(2026, 6, 10),
+        status="running",
+        summary="Digest is running...",
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(row)
+    db.commit()
+
+    assert digest_to_dict(row)["status"] == "running"
+
+
+def test_mark_running_as_interrupted_clears_the_placeholder():
+    db = make_session()
+    db.add(
+        Digest(
+            date=date(2026, 6, 10),
+            status="running",
+            summary="Digest is running...",
+            articles=[{"title": "half-written"}],
+            raw_count=3,
+            selected_count=1,
+        )
+    )
+    db.add(
+        Digest(date=date(2026, 6, 9), status="ok", summary="yesterday", articles=[])
+    )
+    db.commit()
+
+    assert mark_running_as_interrupted(db) == 1
+
+    row = db.query(Digest).filter_by(date=date(2026, 6, 10)).one()
+    assert row.status == "interrupted"
+    assert row.summary == INTERRUPTED_MESSAGE
+    assert row.error == INTERRUPTED_ERROR
+    assert row.articles == []
+    assert row.selected_count == 0
+    # finished days are untouched
+    assert db.query(Digest).filter_by(date=date(2026, 6, 9)).one().status == "ok"
+
+
+def test_run_digest_retries_an_interrupted_row_without_force(monkeypatch):
+    db = make_session()
+    db.add(Profile(id=1, interests="AI", exclude=""))
+    db.add(
+        Digest(
+            date=date(2026, 6, 10),
+            status="interrupted",
+            summary=INTERRUPTED_MESSAGE,
+            error=INTERRUPTED_ERROR,
+            articles=[],
+        )
+    )
+    db.commit()
+
+    from app.providers.base import Article
+
+    monkeypatch.setattr(
+        "app.digest.fetch_all_providers",
+        lambda q, s: [
+            Article(title="AI chip", url="https://a.com/1", source="S", provider="rss")
+        ],
+    )
+    monkeypatch.setattr(
+        "app.digest.summarize_articles",
+        lambda **kwargs: {"summary": "fresh", "relevant": [{"id": 0}]},
+    )
+
+    result = run_digest(db, S(), now=datetime(2026, 6, 10, 12, 0, tzinfo=timezone.utc))
+
+    assert result["status"] == "ok"
+    assert result["summary"] == "fresh"
+    row = db.query(Digest).filter_by(date=date(2026, 6, 10)).one()
+    assert row.status == "ok"
+    assert row.error is None
+    assert row.created_at is not None

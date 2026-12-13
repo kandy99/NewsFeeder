@@ -14,11 +14,27 @@ from app import jobs
 from app.config import get_settings, Settings
 from app.db import Base, make_engine, make_session_factory
 from app.models import Digest
-from app.digest import get_or_create_profile, run_digest, digest_to_dict, day_key
+from app.digest import (
+    day_key,
+    digest_to_dict,
+    get_or_create_profile,
+    mark_running_as_interrupted,
+    run_digest,
+    RETRYABLE_STATUSES,
+)
 
 settings = get_settings()
 engine, SessionLocal = make_session_factory(settings.database_url)
 Base.metadata.create_all(engine)
+# Background work lives in this process. A fresh process means any row still
+# marked "running" belongs to a run that a deploy or restart killed.
+try:
+    with SessionLocal() as _startup_db:
+        mark_running_as_interrupted(_startup_db)
+except Exception:
+    import logging
+
+    logging.exception("could not reconcile interrupted runs")
 
 app = FastAPI(title="News Digest")
 
@@ -216,7 +232,7 @@ def run_now(
     now = datetime.now(timezone.utc)
     day = day_key(now, settings.timezone)
     existing = db.query(Digest).filter_by(date=day).one_or_none()
-    if existing is not None and not force and existing.status != "running":
+    if existing is not None and not force and existing.status not in RETRYABLE_STATUSES:
         return {
             "ok": True,
             "started": False,
@@ -243,7 +259,7 @@ def run_daily(
     now = datetime.now(timezone.utc)
     today = day_key(now, settings.timezone)
     existing = db.query(Digest).filter_by(date=today).one_or_none()
-    if existing is not None and not force and existing.status != "running":
+    if existing is not None and not force and existing.status not in RETRYABLE_STATUSES:
         return {
             "ok": True,
             "started": False,

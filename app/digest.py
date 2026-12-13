@@ -246,9 +246,10 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
     dkey = day_key(now, settings.timezone)
 
     existing = db.query(Digest).filter_by(date=dkey).one_or_none()
-    # A "running" row is the job's heartbeat, not a finished digest. Treat it
-    # as missing so a placeholder can never short-circuit the real run.
-    if existing and not force and existing.status != "running":
+    # A "running" row is the job's heartbeat and an "interrupted" one is a run
+    # a restart killed. Neither is a finished digest, so they must not
+    # short-circuit the real run.
+    if existing and not force and existing.status not in RETRYABLE_STATUSES:
         return digest_to_dict(existing)
 
     profile = get_or_create_profile(db)
@@ -303,19 +304,53 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
     row.selected_count = len(selected)
     row.model_used = model_used
     row.error = error
+    # created_at doubles as "when this run started", so a later re-run must
+    # not inherit the first attempt's timestamp.
+    row.created_at = now
     db.commit()
     db.refresh(row)
     return digest_to_dict(row)
 
 
+# A background run that is killed by a deploy or restart leaves a "running"
+# placeholder behind. It must not look like an active run forever.
+RUN_STALE_AFTER_SECONDS = 30 * 60
+RETRYABLE_STATUSES = {"running", "interrupted"}
+INTERRUPTED_MESSAGE = "The previous run was interrupted before it finished. Click Run now to retry."
+INTERRUPTED_ERROR = "the server restarted before the run finished"
+
+
+def mark_running_as_interrupted(db: Session) -> int:
+    """A fresh process has no in-flight job, so any "running" row is stale."""
+    rows = db.query(Digest).filter(Digest.status == "running").all()
+    for row in rows:
+        row.status = "interrupted"
+        row.summary = INTERRUPTED_MESSAGE
+        row.error = row.error or INTERRUPTED_ERROR
+        row.articles = []
+        row.raw_count = 0
+        row.selected_count = 0
+    if rows:
+        db.commit()
+    return len(rows)
+
+
 def digest_to_dict(row: Digest) -> dict:
+    status = row.status
+    created_at = row.created_at
+    if status == "running" and created_at is not None:
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - created_at).total_seconds()
+        if age > RUN_STALE_AFTER_SECONDS:
+            status = "interrupted"
     return {
         "date": row.date.isoformat(),
-        "status": row.status,
+        "status": status,
         "summary": row.summary,
         "articles": row.articles or [],
         "raw_count": row.raw_count,
         "selected_count": row.selected_count,
         "error": row.error,
-        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "created_at": created_at.isoformat() if created_at else None,
     }

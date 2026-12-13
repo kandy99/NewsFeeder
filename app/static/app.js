@@ -71,6 +71,24 @@ function renderDigest(d) {
     metaEl.textContent = '';
     return;
   }
+  if (typeof d !== 'object' || Array.isArray(d) || !('status' in d) || !('summary' in d)) {
+    summaryEl.textContent = 'Could not read the digest response. Try Refresh.';
+    articlesEl.innerHTML = '';
+    metaEl.textContent = '';
+    return;
+  }
+  if (d.status === 'running') {
+    summaryEl.textContent = 'A digest is being prepared. This can take a few minutes.';
+    articlesEl.innerHTML = '<div class="status">The stories will appear here when the run finishes.</div>';
+    metaEl.textContent = 'Status: running';
+    return;
+  }
+  if (d.status === 'interrupted') {
+    summaryEl.textContent = 'The previous run was interrupted before it finished. Click Run now to retry.';
+    articlesEl.innerHTML = '';
+    metaEl.textContent = 'Status: interrupted';
+    return;
+  }
   summaryEl.textContent = d.summary || '(no summary)';
   const bits = [`Status: ${d.status}`, `Scanned: ${d.raw_count}`, `Selected: ${d.selected_count}`];
   if (d.error) bits.push(`Error: ${d.error}`);
@@ -145,11 +163,17 @@ async function loadHistory() {
   try {
     const list = await api('/api/digests');
     if (!list.length) { historyEl.innerHTML = '<span class="status">No digests yet.</span>'; return; }
-    historyEl.innerHTML = list.map(d => `
-      <button class="pill ${d.status === 'error' ? 'error' : ''} ${d.date === datePick.value ? 'active' : ''}" data-date="${escapeAttr(d.date)}">
-        ${escapeHtml(d.date)}${d.status === 'error' ? ' (!)' : ''}
+    historyEl.innerHTML = list.map(d => {
+      const bad = d.status === 'error' || d.status === 'interrupted';
+      const note = d.status === 'error' ? ' (!)'
+        : d.status === 'interrupted' ? ' (interrupted)'
+        : d.status === 'running' ? ' (running)' : '';
+      return `
+      <button class="pill ${bad ? 'error' : ''} ${d.status === 'running' ? 'running' : ''} ${d.date === datePick.value ? 'active' : ''}" data-date="${escapeAttr(d.date)}">
+        ${escapeHtml(d.date)}${note}
       </button>
-    `).join('');
+    `;
+    }).join('');
     historyEl.querySelectorAll('.pill').forEach(btn => btn.addEventListener('click', () => {
       datePick.value = btn.dataset.date;
       loadDigestByDate(btn.dataset.date);
@@ -202,7 +226,11 @@ async function pollJob(day) {
       if (failures >= 4) throw new Error('could not reach the server while the digest was running');
     }
     if (state && !state.running) {
-      const failure = state.status === 'error' ? (state.error || 'the digest job stopped') : '';
+      let failure = '';
+      if (state.status === 'error') failure = state.error || 'the digest job stopped';
+      // A fresh server process starts at "idle". If the job was running when
+      // we began polling, idle means the deploy or restart killed it.
+      else if (state.status === 'idle') failure = 'the server restarted before the run finished';
       const finishedDay = state.date || day || datePick.value;
       if (finishedDay) datePick.value = finishedDay;
       await loadDigestByDate(finishedDay);

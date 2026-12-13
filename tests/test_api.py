@@ -130,6 +130,42 @@ def test_run_now_ignores_a_running_placeholder(monkeypatch):
     assert calls == [False]
 
 
+def test_run_now_retries_an_interrupted_day(monkeypatch):
+    client = make_client(monkeypatch)
+    from datetime import datetime, timezone
+
+    import app.main as mainmod
+    from app.digest import INTERRUPTED_ERROR, INTERRUPTED_MESSAGE, day_key
+    from app.models import Digest
+
+    today = day_key(datetime.now(timezone.utc), "UTC")
+    db = mainmod.SessionLocal()
+    try:
+        db.add(
+            Digest(
+                date=today,
+                status="interrupted",
+                summary=INTERRUPTED_MESSAGE,
+                error=INTERRUPTED_ERROR,
+                articles=[],
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    calls = []
+    monkeypatch.setattr(
+        "app.main.run_digest",
+        lambda db, settings, now=None, force=False: calls.append(force)
+        or {"status": "ok", "error": None},
+    )
+
+    body = client.post("/api/run", headers=TOKEN).json()
+    assert body["started"] is True
+    assert calls == [False]
+
+
 def test_run_now_does_not_start_twice(monkeypatch):
     client = make_client(monkeypatch)
     from app.main import jobs
