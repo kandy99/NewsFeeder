@@ -123,6 +123,20 @@ def get_digest(day: str, db: Session = Depends(get_db)):
 def _run_digest_job(settings: Settings, now: datetime, force: bool) -> None:
     """The actual slow work, outside the HTTP request."""
     db = SessionLocal()
+    # Heartbeat row so we can tell the job actually started.
+    try:
+        dkey = day_key(now, settings.timezone)
+        row = db.query(Digest).filter_by(date=dkey).one_or_none()
+        if row is None:
+            row = Digest(date=dkey)
+            db.add(row)
+        row.status = "running"
+        row.summary = "Digest is running..."
+        db.commit()
+    except Exception:
+        import logging
+
+        logging.exception("could not write heartbeat")
     try:
         result = run_digest(db, settings, now=now, force=force)
         jobs.finish(ok=result.get("status") != "error", error=result.get("error"))
