@@ -15,6 +15,7 @@ from app.config import get_settings, Settings
 from app.db import Base, make_engine, make_session_factory
 from app.models import Digest
 from app.digest import (
+    _save_digest,
     day_key,
     digest_to_dict,
     get_or_create_profile,
@@ -190,36 +191,41 @@ def _run_digest_job(settings: Settings, now: datetime, force: bool) -> None:
     w = _th.Thread(target=_worker, daemon=True)
     w.start()
     w.join(timeout=540)
+    dkey = day_key(now, settings.timezone)
     if w.is_alive():
         jobs.finish(ok=False, error="run timed out after 9 minutes")
         try:
-            dkey = day_key(now, settings.timezone)
-            row = db.query(Digest).filter_by(date=dkey).one_or_none()
-            if row is None:
-                row = Digest(date=dkey)
-                db.add(row)
-            row.status = "error"
-            row.summary = "Daily run timed out."
-            row.error = "run timed out after 9 minutes"
-            db.commit()
+            _save_digest(
+                db,
+                dkey,
+                {
+                    "status": "error",
+                    "summary": "Daily run timed out.",
+                    "error": "run timed out after 9 minutes",
+                },
+            )
         except Exception:
-            pass
+            import logging
+
+            logging.exception("could not record the timeout")
         return
     if "e" in result_box:
         err = result_box["e"]
         jobs.finish(ok=False, error=str(err))
         try:
-            dkey = day_key(now, settings.timezone)
-            row = db.query(Digest).filter_by(date=dkey).one_or_none()
-            if row is None:
-                row = Digest(date=dkey)
-                db.add(row)
-            row.status = "error"
-            row.summary = "Daily run crashed."
-            row.error = str(err)[:2000]
-            db.commit()
+            _save_digest(
+                db,
+                dkey,
+                {
+                    "status": "error",
+                    "summary": "Daily run crashed.",
+                    "error": str(err)[:2000],
+                },
+            )
         except Exception:
-            pass
+            import logging
+
+            logging.exception("could not record the crash")
         return
     result = result_box.get("r") or {}
     jobs.finish(ok=result.get("status") != "error", error=result.get("error"))

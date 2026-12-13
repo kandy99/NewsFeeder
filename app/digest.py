@@ -5,7 +5,8 @@ from datetime import datetime, date, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Profile, Digest
 from app.providers.base import Article, dedupe_articles, cap_articles
@@ -280,19 +281,65 @@ def finalize_stories(
     return collapse_story_dicts(selected, limit=MAX_STORIES), summary
 
 
+def _save_digest(db: Session, dkey: date, values: dict, attempts: int = 3) -> dict:
+    """Write the finished run in a short transaction.
+
+    The run spends minutes on feeds and model calls. Managed Postgres closes a
+    connection that stays idle inside a transaction ("idle-in-transaction
+    timeout"), so the connection can be dead when the save starts. Retry on a
+    fresh connection instead of losing the whole digest.
+    """
+    last: Exception | None = None
+    session = db
+    for _ in range(max(1, attempts)):
+        try:
+            row = session.query(Digest).filter_by(date=dkey).one_or_none()
+            if row is None:
+                row = Digest(date=dkey)
+                session.add(row)
+            for key, value in values.items():
+                setattr(row, key, value)
+            session.commit()
+            session.refresh(row)
+            return digest_to_dict(row)
+        except OperationalError as e:
+            last = e
+            engine = session.get_bind()
+            try:
+                session.close()
+            except Exception:
+                pass
+            if engine is None:
+                break
+            session = sessionmaker(
+                bind=engine, autoflush=False, autocommit=False, future=True
+            )()
+        except Exception:
+            raise
+    raise last if last is not None else RuntimeError("could not save the digest")
+
+
 def run_digest(db: Session, settings: Any, now: datetime | None = None, force: bool = False) -> dict:
     now = now or datetime.now(timezone.utc)
     dkey = day_key(now, settings.timezone)
 
+    # End any transaction the caller left open, then read and let it go again.
+    # The work below takes minutes, and no connection may sit idle that long.
+    db.rollback()
     existing = db.query(Digest).filter_by(date=dkey).one_or_none()
     # A "running" row is the job's heartbeat and an "interrupted" one is a run
     # a restart killed. Neither is a finished digest, so they must not
     # short-circuit the real run.
     if existing and not force and existing.status not in RETRYABLE_STATUSES:
-        return digest_to_dict(existing)
+        done = digest_to_dict(existing)
+        db.rollback()
+        return done
 
     profile = get_or_create_profile(db)
-    queries = build_queries(profile.interests, profile.exclude)
+    interests = profile.interests
+    exclude = profile.exclude
+    db.rollback()
+    queries = build_queries(interests, exclude)
     raw = fetch_all_providers(queries, settings)
     deduped = dedupe_articles(raw)
     # Different outlets word the same event differently. Collapse those before
@@ -311,8 +358,8 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
             base_url=settings.llm_base_url,
             api_key=settings.llm_api_key,
             model=settings.llm_model,
-            interests=profile.interests,
-            exclude=profile.exclude,
+            interests=interests,
+            exclude=exclude,
             articles=[a.to_dict() for a in items],
             fallbacks=fallback_chain(settings),
         )
@@ -331,25 +378,22 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
         fallback = [a.to_dict() for a in items]
         selected = collapse_story_dicts(fallback, limit=MAX_STORIES)
 
-    if existing:
-        row = existing
-    else:
-        row = Digest(date=dkey)
-        db.add(row)
-
-    row.status = status
-    row.summary = summary
-    row.articles = selected
-    row.raw_count = len(deduped)
-    row.selected_count = len(selected)
-    row.model_used = model_used
-    row.error = error
-    # created_at doubles as "when this run started", so a later re-run must
-    # not inherit the first attempt's timestamp.
-    row.created_at = now
-    db.commit()
-    db.refresh(row)
-    return digest_to_dict(row)
+    return _save_digest(
+        db,
+        dkey,
+        {
+            "status": status,
+            "summary": summary,
+            "articles": selected,
+            "raw_count": len(deduped),
+            "selected_count": len(selected),
+            "model_used": model_used,
+            "error": error,
+            # created_at doubles as "when this run started", so a later re-run
+            # must not inherit the first attempt's timestamp.
+            "created_at": now,
+        },
+    )
 
 
 # A background run that is killed by a deploy or restart leaves a "running"
