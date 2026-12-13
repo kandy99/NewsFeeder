@@ -7,7 +7,7 @@ Single-user web app that auto-runs daily to fetch ~100 news articles from multip
 ## Features
 - Multiple news providers: Google News RSS (no key, default) + optional NewsAPI / GNews.
 - AI relevance + summarization via any OpenAI-compatible API (default Groq free tier; also Gemini / NVIDIA NIM / OpenRouter).
-- Event-level deduplication: ten outlets covering the same story become one entry, with “Also reported by …”.
+- Event-level deduplication: ten outlets covering the same story become one entry, with "Also covered by …".
 - Saved interest profile (topics/keywords/exclude).
 - Auto daily run (cron) + “Run now” button. Both return immediately; the page polls the job status.
 - Day-by-day digest record stored in Postgres.

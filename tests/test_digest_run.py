@@ -77,6 +77,39 @@ def test_run_digest_idempotent(monkeypatch):
     assert calls["n"] == 1  # second call reused existing digest
 
 
+def test_run_digest_replaces_a_running_heartbeat(monkeypatch):
+    db = make_session()
+    db.add(Profile(id=1, interests="AI", exclude=""))
+    db.add(
+        Digest(
+            date=date(2026, 6, 10),
+            status="running",
+            summary="Digest is running...",
+            articles=[],
+        )
+    )
+    db.commit()
+
+    from app.providers.base import Article
+
+    monkeypatch.setattr(
+        "app.digest.fetch_all_providers",
+        lambda q, s: [
+            Article(title="AI chip", url="https://a.com/1", source="S", provider="rss")
+        ],
+    )
+    monkeypatch.setattr(
+        "app.digest.summarize_articles",
+        lambda **kwargs: {"summary": "done", "relevant": [{"id": 0}]},
+    )
+
+    result = run_digest(db, S(), now=datetime(2026, 6, 10, 12, 0, tzinfo=timezone.utc))
+
+    assert result["status"] == "ok"
+    assert result["summary"] == "done"
+    assert result["selected_count"] == 1
+
+
 def test_run_digest_collapses_same_event_before_the_llm(monkeypatch):
     db = make_session()
     db.add(Profile(id=1, interests="defence", exclude=""))

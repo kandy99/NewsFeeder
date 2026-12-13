@@ -102,6 +102,34 @@ def test_run_now_starts_a_background_job(monkeypatch):
     assert state["status"] == "ok"
 
 
+def test_run_now_ignores_a_running_placeholder(monkeypatch):
+    client = make_client(monkeypatch)
+    from datetime import datetime, timezone
+
+    import app.main as mainmod
+    from app.digest import day_key
+    from app.models import Digest
+
+    today = day_key(datetime.now(timezone.utc), "UTC")
+    db = mainmod.SessionLocal()
+    try:
+        db.add(Digest(date=today, status="running", summary="Digest is running...", articles=[]))
+        db.commit()
+    finally:
+        db.close()
+
+    calls = []
+    monkeypatch.setattr(
+        "app.main.run_digest",
+        lambda db, settings, now=None, force=False: calls.append(force)
+        or {"status": "ok", "error": None},
+    )
+
+    body = client.post("/api/run", headers=TOKEN).json()
+    assert body["started"] is True
+    assert calls == [False]
+
+
 def test_run_now_does_not_start_twice(monkeypatch):
     client = make_client(monkeypatch)
     from app.main import jobs

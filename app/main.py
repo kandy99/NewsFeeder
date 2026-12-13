@@ -194,7 +194,7 @@ def run_now(
     now = datetime.now(timezone.utc)
     day = day_key(now, settings.timezone)
     existing = db.query(Digest).filter_by(date=day).one_or_none()
-    if existing is not None and not force:
+    if existing is not None and not force and existing.status != "running":
         return {
             "ok": True,
             "started": False,
@@ -221,7 +221,7 @@ def run_daily(
     now = datetime.now(timezone.utc)
     today = day_key(now, settings.timezone)
     existing = db.query(Digest).filter_by(date=today).one_or_none()
-    if existing is not None and not force:
+    if existing is not None and not force and existing.status != "running":
         return {
             "ok": True,
             "started": False,

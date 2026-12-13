@@ -94,7 +94,7 @@ function renderDigest(d) {
     if (also > 0) {
       const shown = names.slice(0, 3).map(escapeHtml).join(', ');
       const extra = names.length > 3 ? ` +${names.length - 3} more` : '';
-      coverage = `<div class="also">Also reported by ${also} other outlet${also === 1 ? '' : 's'}${shown ? ': ' + shown + extra : ''}</div>`;
+      coverage = `<div class="also">Also covered by ${also} more article${also === 1 ? '' : 's'}${shown ? ': ' + shown + extra : ''}</div>`;
     }
     return `<li class="story">
       ${score}

@@ -246,7 +246,9 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
     dkey = day_key(now, settings.timezone)
 
     existing = db.query(Digest).filter_by(date=dkey).one_or_none()
-    if existing and not force:
+    # A "running" row is the job's heartbeat, not a finished digest. Treat it
+    # as missing so a placeholder can never short-circuit the real run.
+    if existing and not force and existing.status != "running":
         return digest_to_dict(existing)
 
     profile = get_or_create_profile(db)
