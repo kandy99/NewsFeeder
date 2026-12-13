@@ -155,9 +155,23 @@ def run_daily(
         try:
             run_digest(bg_db, settings, now=now, force=force)
         except Exception:
-            import logging
+            import logging, traceback
 
             logging.exception("daily digest run failed")
+            try:
+                from app.digest import day_key as _day_key
+
+                dkey = _day_key(now, settings.timezone)
+                row = bg_db.query(Digest).filter_by(date=dkey).one_or_none()
+                if row is None:
+                    row = Digest(date=dkey)
+                    bg_db.add(row)
+                row.status = "error"
+                row.summary = "Daily run crashed before finishing."
+                row.error = traceback.format_exc()[:2000]
+                bg_db.commit()
+            except Exception:
+                logging.exception("could not record the crash")
         finally:
             bg_db.close()
 
