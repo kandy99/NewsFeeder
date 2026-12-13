@@ -7,9 +7,16 @@ from app.providers.base import Article
 
 GOOGLE_NEWS_RSS = "https://news.google.com/rss/search?q={query}&hl=en-IN&gl=IN&ceid=IN:en"
 
+# A plain query also answers with old articles. "when:2d" asks Google News for
+# the last two days only, so a daily digest shows today's news.
+TIME_WINDOW_DAYS = 2
+
 
 def build_google_news_url(query: str) -> str:
-    return GOOGLE_NEWS_RSS.format(query=quote_plus(query))
+    text = (query or "").strip()
+    if "when:" not in text:
+        text = f"{text} when:{TIME_WINDOW_DAYS}d".strip()
+    return GOOGLE_NEWS_RSS.format(query=quote_plus(text))
 
 
 def parse_rss_entries(content: bytes, provider: str = "rss") -> list[Article]:

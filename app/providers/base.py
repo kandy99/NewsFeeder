@@ -1,5 +1,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, asdict, field
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from typing import Iterable
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import re
@@ -87,3 +89,49 @@ def dedupe_articles(items: Iterable[Article]) -> list[Article]:
 
 def cap_articles(items: list[Article], max_items: int) -> list[Article]:
     return items[: max(0, max_items)]
+
+
+# A daily digest must show today's news, not a story from last month. Google
+# News can return old items and the model does not compare dates, so the age
+# is checked here, before any article reaches the model.
+MAX_AGE_HOURS = 48
+
+
+def published_time(value: str) -> datetime | None:
+    """Read an RSS or ISO date. Return None when it is missing or unreadable."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    parsed: datetime | None = None
+    try:
+        parsed = parsedate_to_datetime(text)
+    except (TypeError, ValueError):
+        parsed = None
+    if parsed is None:
+        try:
+            parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def recent_only(
+    items: list[Article],
+    *,
+    max_age_hours: int = MAX_AGE_HOURS,
+    now: datetime | None = None,
+) -> list[Article]:
+    """Keep only the fresh articles.
+
+    An article with no date stays, so one broken feed cannot empty the digest.
+    """
+    moment = now or datetime.now(timezone.utc)
+    oldest = moment - timedelta(hours=max_age_hours)
+    out: list[Article] = []
+    for article in items:
+        when = published_time(article.published_at)
+        if when is None or when >= oldest:
+            out.append(article)
+    return out

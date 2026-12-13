@@ -18,6 +18,7 @@ Rules:
 - Several articles may describe the SAME real-world event. Return only ONE of them: the most informative article. Never return two entries for the same event. Pick the clearest headline, not the longest one.
 - List the relevant stories from the most important to the least important.
 - At most two stories may have importance 5. If more look like big news, use 4 for the rest.
+- published_at is the date of each article. This is a daily digest: use today's news. Skip anything older than two days, however important it looks.
 - If nothing is relevant, return an empty relevant list and a short summary saying so.
 - Use only ids from the provided list. Do not invent articles or ids.
 - Keep it factual and concise."""
@@ -27,7 +28,7 @@ Return STRICT JSON only (no markdown) with this shape:
 {"summary": "<short overview>", "stories": [{"id": <best article id>, "duplicate_ids": [<other ids for the same event>], "why_relevant": "<one short sentence>", "importance": <1-5>, "confidence": <0-100>}]}
 Rules:
 - One story per event. Group every candidate about the same event under one entry and list all of its other ids in duplicate_ids. Never return two entries for the same event.
-- For each event, id must be the most informative article: the clearest headline and the best source.
+- For each event, id must be the most informative article: the clearest headline, the best source and the newest date.
 - Return 8 to 12 stories when that many distinct, important events exist; otherwise return every distinct event.
 - Order the stories from the most important to the least important.
 - summary: a thematic overview of at most 3 short sentences. Do not list every story.
@@ -73,6 +74,7 @@ def build_dedupe_messages(stories: list[dict]) -> list[dict[str, str]]:
             "id": s.get("id", i),
             "title": (s.get("title") or "")[:MAX_TITLE],
             "source": (s.get("source") or "")[:60],
+            "published_at": (s.get("published_at") or "")[:22],
             "importance": s.get("importance"),
             "confidence": s.get("confidence"),
         }

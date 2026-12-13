@@ -12,7 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Profile, Digest
-from app.providers.base import Article, dedupe_articles, cap_articles
+from app.providers.base import Article, dedupe_articles, cap_articles, recent_only
 from app.providers.rss import fetch_rss
 from app.providers.newsapi import fetch_newsapi
 from app.providers.gnews import fetch_gnews
@@ -394,6 +394,17 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
     db.rollback()
     queries = build_queries(interests, exclude)
     raw = fetch_all_providers(queries, settings)
+    fresh = recent_only(raw)
+    if fresh:
+        if len(fresh) < len(raw):
+            logger.info(
+                "digest %s: dropped %d older articles", dkey, len(raw) - len(fresh)
+            )
+        raw = fresh
+    else:
+        logger.warning(
+            "digest %s: no recent articles found in %d; using all", dkey, len(raw)
+        )
     logger.info(
         "digest %s: %d articles fetched in %.1fs",
         dkey,
