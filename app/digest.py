@@ -180,6 +180,11 @@ def summarize_articles_batched(
     return {"summary": shorten_summary(" ".join(summaries)), "relevant": relevant}
 
 
+# The editor only needs enough candidates to fill the digest. Keeping this
+# small holds the final prompt inside free-tier token limits.
+EDITOR_MAX_CANDIDATES = 40
+
+
 def _editor_stories(selected: list[dict]) -> list[dict]:
     """Compact candidate list for the final event-grouping call."""
     return [
@@ -212,14 +217,15 @@ def finalize_stories(
 
     if len(selected) >= 3:
         try:
+            candidates = selected[:EDITOR_MAX_CANDIDATES]
             result = dedupe_stories(
                 base_url=settings.llm_base_url,
                 api_key=settings.llm_api_key,
                 model=settings.llm_model,
-                stories=_editor_stories(selected),
+                stories=_editor_stories(candidates),
             )
             grouped = merge_editor_groups(
-                selected,
+                candidates,
                 result.get("stories") or [],
                 limit=MAX_STORIES,
             )
