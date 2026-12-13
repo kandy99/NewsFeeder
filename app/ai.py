@@ -174,14 +174,11 @@ def fallback_chain(settings: Any) -> list[dict[str, str]]:
             )
     alt_base = getattr(settings, "llm_fallback_base_url", "")
     alt_key = getattr(settings, "llm_fallback_api_key", "")
-    if alt_base and alt_key:
-        chain.append(
-            {
-                "base_url": alt_base,
-                "api_key": alt_key,
-                "model": getattr(settings, "llm_fallback_model", "") or main_model,
-            }
-        )
+    alt_models = [m.strip() for m in (getattr(settings, "llm_fallback_model", "") or "").split(",") if m.strip()]
+    if alt_base and alt_key and alt_models:
+        # A second provider can itself offer more than one model, tried in order.
+        for name in alt_models:
+            chain.append({"base_url": alt_base, "api_key": alt_key, "model": name})
     return chain
 
 

@@ -61,7 +61,10 @@ Open http://localhost:8000. Enter your `APP_TOKEN` in the UI, save your profile,
 | `GET|POST /api/jobs/daily?token=...` | `CRON_SECRET` or `APP_TOKEN` | Cron-triggered run, idempotent per day |
 
 When the main model hits its quota, the app tries `LLM_FALLBACK_MODELS` (comma separated).
-Set `LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_API_KEY` and `LLM_FALLBACK_MODEL` for a second provider.
+Set `LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_API_KEY` and `LLM_FALLBACK_MODEL` (also comma separated)
+for a second provider. A free choice is Google AI Studio, which speaks the same API:
+`LLM_FALLBACK_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai` and
+`LLM_FALLBACK_MODEL=gemini-3.8-flash,gemini-3.5-flash-lite`.
 
 ## Tests
 ```bash
