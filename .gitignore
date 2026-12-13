@@ -13,3 +13,4 @@ venv/
 # neon cli local context
 .neon
 .env.local
+.agents/
