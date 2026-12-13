@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Depends, Header, HTTPException, Query
+from fastapi import FastAPI, Depends, Header, HTTPException, Query, BackgroundTasks
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -133,13 +133,36 @@ def run_now(
 @app.api_route("/api/jobs/daily", methods=["GET", "POST"])
 def run_daily(
     force: bool = Query(default=False),
+    background_tasks: BackgroundTasks = None,
     _: None = Depends(require_cron_token),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ):
     now = datetime.now(timezone.utc)
-    result = run_digest(db, settings, now=now, force=force)
-    return {"ok": result.get("status") == "ok", "digest": result}
+    try:
+        from zoneinfo import ZoneInfo
+
+        today = now.astimezone(ZoneInfo(settings.timezone)).date()
+    except Exception:
+        today = now.date()
+    existing = db.query(Digest).filter_by(date=today).one_or_none()
+    if existing is not None and not force:
+        return {"ok": True, "started": False, "digest": digest_to_dict(existing)}
+    # Run in the background so a slow wake-up or a long LLM run does not
+    # make the cron service time out and retry.
+    def _bg():
+        bg_db = SessionLocal()
+        try:
+            run_digest(bg_db, settings, now=now, force=force)
+        except Exception:
+            import logging
+
+            logging.exception("daily digest run failed")
+        finally:
+            bg_db.close()
+
+    background_tasks.add_task(_bg)
+    return {"ok": True, "started": True, "date": today.isoformat()}
 
 
 @app.get("/")
