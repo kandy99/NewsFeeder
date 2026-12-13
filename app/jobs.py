@@ -25,6 +25,8 @@ _state: dict = {
     "status": "idle",  # idle | running | ok | error
     "error": None,
     "date": None,
+    # per-feed counts of the last run, so a small digest can explain itself
+    "feeds": None,
 }
 
 
@@ -40,6 +42,7 @@ def try_start(day: str) -> bool:
             status="running",
             error=None,
             date=day,
+            feeds=None,
         )
         return True
 
@@ -52,6 +55,12 @@ def finish(*, ok: bool, error: Optional[str] = None) -> None:
             status="ok" if ok else "error",
             error=(error or None) if not ok else None,
         )
+
+
+def set_feeds(report: list) -> None:
+    """Keep the last run's per-feed counts for the status banner."""
+    with _lock:
+        _state["feeds"] = list(report or [])
 
 
 def snapshot() -> dict:
@@ -68,4 +77,5 @@ def release() -> None:
             status="idle",
             error=None,
             date=None,
+            feeds=None,
         )

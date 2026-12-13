@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app import jobs
 from app.models import Profile, Digest
 from app.providers.base import Article, dedupe_articles, cap_articles, recent_only
 from app.providers.rss import fetch_rss
@@ -57,6 +58,9 @@ def get_or_create_profile(db: Session) -> Profile:
 
 
 FETCH_WORKERS = 6
+# Google News sometimes answers a feed with an error or an empty page. One
+# retry is cheap and stops a single bad answer from shrinking the digest.
+FETCH_ATTEMPTS = 2
 
 
 def fetch_all_providers(queries: list[str], settings: Any) -> list[Article]:
@@ -65,32 +69,67 @@ def fetch_all_providers(queries: list[str], settings: Any) -> list[Article]:
     Waiting for the feeds one by one made the run slow: a slow query added its
     whole timeout to all the others.
     """
-    jobs: list[tuple[str, str]] = []
+    feeds: list[tuple[str, str]] = []
     for q in queries:
         # RSS always on (no key)
-        jobs.append(("rss", q))
+        feeds.append(("rss", q))
         if getattr(settings, "newsapi_key", ""):
-            jobs.append(("newsapi", q))
+            feeds.append(("newsapi", q))
         if getattr(settings, "gnews_key", ""):
-            jobs.append(("gnews", q))
+            feeds.append(("gnews", q))
 
-    def run(job: tuple[str, str]) -> list[Article]:
+    def run(job: tuple[str, str]) -> tuple[list[Article], Exception | None]:
         kind, q = job
-        try:
-            if kind == "rss":
-                return fetch_rss(q)
-            if kind == "newsapi":
-                return fetch_newsapi(q, settings.newsapi_key, max_items=settings.max_articles)
-            return fetch_gnews(q, settings.gnews_key, max_items=settings.max_articles)
-        except Exception:
-            return []
+        error: Exception | None = None
+        for attempt in range(FETCH_ATTEMPTS):
+            try:
+                if kind == "rss":
+                    return fetch_rss(q), None
+                if kind == "newsapi":
+                    return (
+                        fetch_newsapi(
+                            q, settings.newsapi_key, max_items=settings.max_articles
+                        ),
+                        None,
+                    )
+                return (
+                    fetch_gnews(
+                        q, settings.gnews_key, max_items=settings.max_articles
+                    ),
+                    None,
+                )
+            except Exception as e:  # a dead feed must not stop the others
+                error = e
+                if attempt + 1 < FETCH_ATTEMPTS:
+                    time.sleep(0.8)
+        return [], error
 
-    if not jobs:
+    if not feeds:
         return []
     items: list[Article] = []
+    report: list[dict] = []
     with ThreadPoolExecutor(max_workers=FETCH_WORKERS) as pool:
-        for part in pool.map(run, jobs):
+        for (kind, q), (part, error) in zip(feeds, pool.map(run, feeds)):
             items.extend(part)
+            report.append(
+                {
+                    "provider": kind,
+                    "query": q,
+                    "count": len(part),
+                    "error": str(error)[:200] if error else "",
+                }
+            )
+            if error:
+                logger.warning(
+                    "feed %s %r failed after %d tries: %s",
+                    kind,
+                    q,
+                    FETCH_ATTEMPTS,
+                    error,
+                )
+            else:
+                logger.info("feed %s %r gave %d articles", kind, q, len(part))
+    jobs.set_feeds(report)
     return items
 
 

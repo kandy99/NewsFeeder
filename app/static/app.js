@@ -290,6 +290,16 @@ function timeOf(iso) {
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+function feedsNote(feeds) {
+  if (!Array.isArray(feeds) || !feeds.length) return '';
+  const ok = feeds.filter(f => !f.error).length;
+  const total = feeds.reduce((n, f) => n + (Number(f.count) || 0), 0);
+  const failed = feeds.filter(f => f.error).map(f => '“' + f.query + '”');
+  let note = ' Feeds answered: ' + ok + ' of ' + feeds.length + ', ' + total + ' articles.';
+  if (failed.length) note += ' Failed: ' + failed.join(', ') + '.';
+  return note;
+}
+
 function renderJobState(s) {
   jobStateEl.className = 'job-state';
   if (!s) { jobStateEl.hidden = true; return; }
@@ -310,7 +320,8 @@ function renderJobState(s) {
   }
   if (s.status === 'ok' && s.finished_at) {
     jobStateEl.hidden = false;
-    jobStateEl.textContent = 'Last daily run finished at ' + timeOf(s.finished_at) + ' (' + (s.date || 'today') + ').';
+    jobStateEl.textContent = 'Last daily run finished at ' + timeOf(s.finished_at) + ' (' + (s.date || 'today') + ').'
+      + feedsNote(s.feeds);
     return;
   }
   // After a restart the live state is empty; the saved day still says what ran.

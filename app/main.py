@@ -327,6 +327,7 @@ def public_status(db: Session = Depends(get_db)):
         "started_at": s["started_at"],
         "finished_at": s["finished_at"],
         "date": s["date"],
+        "feeds": s["feeds"],
         "last_digest": last,
     }
 
