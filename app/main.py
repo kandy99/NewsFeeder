@@ -143,14 +143,16 @@ def _run_digest_job(settings: Settings, now: datetime, force: bool) -> None:
     # Keep Render's free tier awake while we work: a background task is not an
     # HTTP request, so without pings the instance suspends and the run dies.
     def _keepalive():
-        port = os.environ.get("PORT", "8000")
-        url = f"http://127.0.0.1:{port}/api/health"
+        # Ping the public URL so Render sees traffic and does not suspend us.
+        url = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/") + "/api/health"
+        if not url or url == "/api/health":
+            url = "http://127.0.0.1:" + os.environ.get("PORT", "8000") + "/api/health"
         while True:
             try:
-                urllib.request.urlopen(url, timeout=5).read()
+                urllib.request.urlopen(url, timeout=10).read()
             except Exception:
                 pass
-            time.sleep(60)
+            time.sleep(45)
 
     ka = threading.Thread(target=_keepalive, daemon=True)
     ka.start()
