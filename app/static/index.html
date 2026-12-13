@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="News Digest" />
   <title>Daily News Digest</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
 </head>
 <body>
   <div class="page">
@@ -53,8 +53,8 @@
           <input id="datePick" type="date" />
         </label>
         <div class="toolbar-actions">
-          <button id="runNow">Run now</button>
-          <button id="refresh" class="secondary">Refresh</button>
+          <button id="runNow" hidden>Run now</button>
+          <button id="refresh" class="secondary" hidden>Refresh</button>
         </div>
       </div>
       <div id="meta" class="meta"></div>
@@ -72,6 +72,6 @@
       <span id="footerInfo">One digest for everyone, each day. Stories are graded by importance.</span>
     </footer>
   </div>
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>

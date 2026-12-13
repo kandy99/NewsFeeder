@@ -107,3 +107,6 @@ button:disabled { opacity: 0.6; cursor: default; }
   .story .why { font-size: 15.5px; }
   .story a.cite { font-size: 14px; }
 }
+
+/* The hidden attribute must win over any display rule. */
+[hidden] { display: none !important; }

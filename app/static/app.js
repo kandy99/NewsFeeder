@@ -47,6 +47,9 @@ function escapeAttr(s) { return escapeHtml(s).replace(/'/g, '&#39;'); }
 /* Visitors read the same digest. Only the owner (token) can run it or edit. */
 function applyMode() {
   const owner = hasToken();
+  // Visitors get no run or refresh controls: they only read the daily digest.
+  runNowBtn.hidden = !owner;
+  refreshBtn.hidden = !owner;
   runNowBtn.disabled = !owner;
   saveProfileBtn.disabled = !owner;
   interestsEl.readOnly = !owner;
@@ -72,7 +75,7 @@ function renderDigest(d) {
     return;
   }
   if (typeof d !== 'object' || Array.isArray(d) || !('status' in d) || !('summary' in d)) {
-    summaryEl.textContent = 'Could not read the digest response. Try Refresh.';
+    summaryEl.textContent = 'Could not read the digest. Reload the page to try again.';
     articlesEl.innerHTML = '';
     metaEl.textContent = '';
     return;
@@ -84,7 +87,9 @@ function renderDigest(d) {
     return;
   }
   if (d.status === 'interrupted') {
-    summaryEl.textContent = 'The previous run was interrupted before it finished. Click Run now to retry.';
+    summaryEl.textContent = hasToken()
+      ? 'The previous run was interrupted before it finished. Click Run now to retry.'
+      : 'The last run did not finish. A new digest will be ready on the next daily run.';
     articlesEl.innerHTML = '';
     metaEl.textContent = 'Status: interrupted';
     return;
@@ -270,6 +275,7 @@ async function runNow() {
   } finally {
     stopPolling();
     runNowBtn.disabled = !hasToken();
+    runNowBtn.hidden = !hasToken();
   }
 }
 
