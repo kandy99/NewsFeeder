@@ -313,6 +313,15 @@ function renderJobState(s) {
     jobStateEl.textContent = 'Last daily run finished at ' + timeOf(s.finished_at) + ' (' + (s.date || 'today') + ').';
     return;
   }
+  // After a restart the live state is empty; the saved day still says what ran.
+  const last = s.last_digest;
+  if (s.status === 'idle' && last && last.created_at) {
+    jobStateEl.hidden = false;
+    const stories = last.selected_count == null ? '' : ' with ' + last.selected_count + ' stories';
+    jobStateEl.textContent = 'Newest digest: ' + last.date + ', run started at ' + timeOf(last.created_at)
+      + stories + '.';
+    return;
+  }
   jobStateEl.hidden = true;
 }
 

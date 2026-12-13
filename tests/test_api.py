@@ -239,3 +239,24 @@ def test_public_status_shows_the_run_without_the_error(monkeypatch):
         assert "error" not in body
     finally:
         jobs.release()
+
+
+def test_public_status_reports_the_newest_digest(monkeypatch):
+    client = make_client(monkeypatch)
+    from datetime import date
+
+    import app.main as mainmod
+    from app.models import Digest
+
+    db = mainmod.SessionLocal()
+    try:
+        db.add(Digest(date=date(2026, 12, 13), status="ok", raw_count=17, selected_count=9))
+        db.commit()
+    finally:
+        db.close()
+
+    body = client.get("/api/status").json()
+    assert body["status"] == "idle"
+    assert body["last_digest"]["date"] == "2026-12-13"
+    assert body["last_digest"]["selected_count"] == 9
+    assert body["last_digest"]["created_at"]

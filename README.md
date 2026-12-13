@@ -58,7 +58,7 @@ Open http://localhost:8000. Enter your `APP_TOKEN` in the UI, save your profile,
 | `GET /api/digests/{date}` | none | One day’s digest |
 | `POST /api/run?force=1` | `X-App-Token` | Start today’s digest in the background; returns at once |
 | `GET /api/jobs/status` | `X-App-Token` | Whether a run is in progress, plus its last result |
-| `GET /api/status` | none | Public run state, so the page can show a cron run start and finish |
+| `GET /api/status` | none | Public run state, so the page can show a cron run start and finish; also the newest saved digest |
 | `GET|POST /api/jobs/daily?token=...` | `CRON_SECRET` or `APP_TOKEN` | Cron-triggered run, idempotent per day |
 
 When the main model hits its quota, the app tries `LLM_FALLBACK_MODELS` (comma separated).

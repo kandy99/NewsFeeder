@@ -304,18 +304,30 @@ def job_status(_: None = Depends(require_app_token)):
 
 
 @app.get("/api/status")
-def public_status():
+def public_status(db: Session = Depends(get_db)):
     """Public run state, so every reader sees a cron run start and finish.
 
-    The error text stays private: it can hold a stack trace.
+    The in-memory state is lost when Render restarts or sleeps, so the newest
+    saved digest is sent too: it answers "did the daily run happen today?"
+    after a restart. The error text stays private (it can hold a stack trace).
     """
     s = jobs.snapshot()
+    row = db.query(Digest).order_by(Digest.date.desc()).first()
+    last = None
+    if row is not None:
+        last = {
+            "date": row.date.isoformat(),
+            "status": row.status,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "selected_count": row.selected_count,
+        }
     return {
         "running": s["running"],
         "status": s["status"],
         "started_at": s["started_at"],
         "finished_at": s["finished_at"],
         "date": s["date"],
+        "last_digest": last,
     }
 
 
