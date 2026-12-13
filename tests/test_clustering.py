@@ -29,6 +29,12 @@ def test_event_code_reads_model_numbers_but_not_years():
     assert event_codes("India's 2026 defence plan") == set()
 
 
+def test_event_code_ignores_plain_numbers_in_prose():
+    # "of 500" must not become a shared code that merges two missiles.
+    assert event_codes("Army tests a missile with a range of 500 km") == set()
+    assert event_codes("S-400 and J-20 deals") == {"s400", "j20"}
+
+
 def test_same_event_headlines_are_grouped():
     titles = [
         "India-Malaysia 11th army-to-army staff talks in Jaipur strengthen defence cooperation.",
@@ -53,6 +59,21 @@ def test_collapse_articles_keeps_one_representative_with_coverage():
     assert ak.source in {"India Today", "News18", "DD India"}
     assert len(ak.also_sources) == 2
     assert ak.source not in ak.also_sources
+
+
+def test_repeated_collapse_keeps_earlier_coverage():
+    first = collapse_articles(
+        [
+            article(AK_TITLES[0][0], "https://x.com/a", "A"),
+            article(AK_TITLES[1][0], "https://x.com/b", "B"),
+            article(AK_TITLES[2][0], "https://x.com/c", "C"),
+        ]
+    )
+    second = collapse_articles(first + [article("Unrelated AI chip news", "https://x.com/d", "D")])
+
+    ak = next(a for a in second if "AK-203" in a.title or "SHER" in a.title)
+    assert ak.also_covered == 2
+    assert len(ak.also_sources) == 2
 
 
 def test_collapse_articles_does_not_merge_different_events():

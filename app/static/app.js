@@ -202,11 +202,16 @@ async function pollJob(day) {
       if (failures >= 4) throw new Error('could not reach the server while the digest was running');
     }
     if (state && !state.running) {
-      if (state.status === 'error') {
-        metaEl.innerHTML = `<span class="error-text">Run failed: ${escapeHtml(state.error || 'the digest job stopped')}</span>`;
-      }
-      await loadDigestByDate(state.date || day || datePick.value);
+      const failure = state.status === 'error' ? (state.error || 'the digest job stopped') : '';
+      const finishedDay = state.date || day || datePick.value;
+      if (finishedDay) datePick.value = finishedDay;
+      await loadDigestByDate(finishedDay);
       await loadHistory();
+      // loadDigestByDate rewrites the status line, so re-add the failure last.
+      if (failure) {
+        const prefix = metaEl.innerHTML ? metaEl.innerHTML + ' ' : '';
+        metaEl.innerHTML = prefix + `<span class="error-text">Run failed: ${escapeHtml(failure)}</span>`;
+      }
       return state;
     }
     const secs = Math.round((Date.now() - started) / 1000);

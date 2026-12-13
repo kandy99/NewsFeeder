@@ -39,18 +39,21 @@ STOPWORDS = set(
 GENERIC_CAPS = set(
     """
     the a an and or but for with from into over under after before amid about
-    against video opinion analysis highlights highlight explores explore details
-    detail reports report shows show summarises summarise update updates
+    against video opinion analysis highlights highlight explores explore explains
+    details detail reports report shows show summarises summarise update updates
     prime minister pm new first second third india indian
-    defence defense security government official officials
+    defence defense security government official officials ministry
     news today top best big key major live watch
+    partnership strategic strategy ties tie deal deals pact pacts agreement
+    talks talk visit meeting meet summit cooperation collaboration relationship
+    relations
     jan feb mar apr may jun jul aug sep oct nov dec
     """.split()
 )
 
 # Years are not event codes: every story in December 2026 mentions 2026.
 YEARS = {2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030}
-CODE_RE = re.compile(r"([a-z]{1,6})[- ]?(\d{1,4})\b")
+CODE_RE = re.compile(r"([A-Za-z]{1,6})([- ]?)(\d{1,4})\b")
 SOURCE_SUFFIX_RE = re.compile(r"\s+[-|]\s+[^-|]{2,60}$")
 PROPER_RE = re.compile(r"\b[A-Z][A-Za-z0-9]*")
 
@@ -71,12 +74,17 @@ def tokenize(text: str) -> list[str]:
 
 def event_codes(title: str) -> set[str]:
     """Model numbers and programme names: AK-203 -> ak203, J-20 -> j20."""
-    text = clean_title(title).lower()
-    return {
-        m.group(1) + m.group(2)
-        for m in CODE_RE.finditer(text)
-        if int(m.group(2)) not in YEARS
-    }
+    codes: set[str] = set()
+    for match in CODE_RE.finditer(clean_title(title)):
+        letters, separator, digits = match.groups()
+        # "range of 500 km" and "in 500 days" are prose, not model numbers.
+        # A space is only accepted when the code is written in capitals.
+        if separator == " " and not letters.isupper():
+            continue
+        if int(digits) in YEARS:
+            continue
+        codes.add(letters.lower() + digits)
+    return codes
 
 
 def proper_nouns(title: str) -> set[str]:
@@ -85,7 +93,9 @@ def proper_nouns(title: str) -> set[str]:
     return {
         w.lower()
         for w in found[1:]
-        if len(w) > 2 and w.lower() not in GENERIC_CAPS
+        # keep two-letter acronyms such as AI, US and UK
+        if (len(w) > 2 or (len(w) == 2 and w.isupper()))
+        and w.lower() not in GENERIC_CAPS
     }
 
 
@@ -124,9 +134,18 @@ def _same_event(
 ) -> bool:
     if codes[i] & codes[j]:
         return True
-    if len(proper[i] & proper[j]) >= proper_min:
+    similarity = _cosine(vectors[i], vectors[j])
+    shared_names = proper[i] & proper[j]
+    # Shared names alone can merge different events about the same people, so
+    # require some headline overlap as well.
+    if len(shared_names) >= proper_min and similarity >= 0.15:
         return True
-    return _cosine(vectors[i], vectors[j]) >= threshold
+    # Two named entities plus a fairly similar headline is the Czech-visit case:
+    # strong enough to merge, but "Modi in Czechia" vs "Modi in Canada" only
+    # shares one name and stays separate.
+    if len(shared_names) >= 2 and similarity >= 0.40:
+        return True
+    return similarity >= threshold
 
 
 def group_indices(
@@ -206,7 +225,8 @@ def collapse_articles(
         rep = max(members, key=_richness)
         others = [a for a in members if a is not rep]
         also_sources = _unique_sources(
-            [a.source for a in others]
+            [s for s in (rep.also_sources or [])]
+            + [a.source for a in others]
             + [s for a in others for s in (a.also_sources or [])],
             exclude=rep.source,
         )
