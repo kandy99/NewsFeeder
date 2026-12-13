@@ -60,6 +60,9 @@ Open http://localhost:8000. Enter your `APP_TOKEN` in the UI, save your profile,
 | `GET /api/jobs/status` | `X-App-Token` | Whether a run is in progress, plus its last result |
 | `GET|POST /api/jobs/daily?token=...` | `CRON_SECRET` or `APP_TOKEN` | Cron-triggered run, idempotent per day |
 
+When the main model hits its quota, the app tries `LLM_FALLBACK_MODELS` (comma separated).
+Set `LLM_FALLBACK_BASE_URL`, `LLM_FALLBACK_API_KEY` and `LLM_FALLBACK_MODEL` for a second provider.
+
 ## Tests
 ```bash
 python -m pytest

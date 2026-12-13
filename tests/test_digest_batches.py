@@ -45,3 +45,27 @@ def test_all_batches_failing_raises(monkeypatch):
         assert "down" in str(e)
     else:
         raise AssertionError("expected RuntimeError")
+
+
+def test_falls_back_to_the_next_model(monkeypatch):
+    seen = []
+
+    def fake(**kwargs):
+        seen.append(kwargs["model"])
+        if kwargs["model"] == "main":
+            raise RuntimeError("daily limit: tokens per day")
+        return {"summary": "ok", "relevant": [{"id": kwargs["articles"][0]["id"]}]}
+
+    monkeypatch.setattr("app.digest.summarize_articles", fake)
+    out = summarize_articles_batched(
+        base_url="u",
+        api_key="k",
+        model="main",
+        interests="i",
+        exclude="",
+        articles=make_articles(2),
+        fallbacks=[{"base_url": "u", "api_key": "k", "model": "backup"}],
+    )
+    assert seen == ["main", "backup"]
+    assert out["summary"] == "ok"
+    assert len(out["relevant"]) == 1

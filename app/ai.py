@@ -139,9 +139,14 @@ def _chat_json(
         try:
             resp = httpx.post(url, json=payload, headers=headers, timeout=timeout)
             if resp.status_code in (413, 429):
+                body = resp.text or ""
+                # A per-day limit will not clear by waiting: let the caller try
+                # the next model instead of wasting minutes on retries.
+                if "per day" in body.lower() or "TPD" in body or "tokens per day" in body.lower():
+                    raise RuntimeError(f"daily limit: {body[:200]}")
                 # token-per-minute limit on free tiers: wait as the provider asks, then retry
                 time.sleep(parse_retry_after(resp))
-                last_err = RuntimeError(f"rate limit: {resp.text[:200]}")
+                last_err = RuntimeError(f"rate limit: {body[:200]}")
                 continue
             resp.raise_for_status()
             data = resp.json()
@@ -151,6 +156,33 @@ def _chat_json(
             last_err = e
             time.sleep(2)
     raise last_err  # type: ignore[misc]
+
+
+def fallback_chain(settings: Any) -> list[dict[str, str]]:
+    """The extra model/provider attempts used when the main one is full."""
+    chain: list[dict[str, str]] = []
+    main_model = getattr(settings, "llm_model", "")
+    for name in (getattr(settings, "llm_fallback_models", "") or "").split(","):
+        name = name.strip()
+        if name and name != main_model:
+            chain.append(
+                {
+                    "base_url": getattr(settings, "llm_base_url", ""),
+                    "api_key": getattr(settings, "llm_api_key", ""),
+                    "model": name,
+                }
+            )
+    alt_base = getattr(settings, "llm_fallback_base_url", "")
+    alt_key = getattr(settings, "llm_fallback_api_key", "")
+    if alt_base and alt_key:
+        chain.append(
+            {
+                "base_url": alt_base,
+                "api_key": alt_key,
+                "model": getattr(settings, "llm_fallback_model", "") or main_model,
+            }
+        )
+    return chain
 
 
 def summarize_articles(

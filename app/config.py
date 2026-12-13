@@ -12,6 +12,12 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.groq.com/openai/v1"
     llm_api_key: str = ""
     llm_model: str = "openai/gpt-oss-20b"
+    # Tried in order when a model hits its quota or a size limit.
+    llm_fallback_models: str = "llama-3.1-8b-instant,llama-3.3-70b-versatile"
+    # Optional second provider (different base URL and key).
+    llm_fallback_base_url: str = ""
+    llm_fallback_api_key: str = ""
+    llm_fallback_model: str = ""
 
     newsapi_key: str = ""
     gnews_key: str = ""

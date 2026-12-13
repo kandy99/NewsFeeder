@@ -12,7 +12,7 @@ from app.providers.base import Article, dedupe_articles, cap_articles
 from app.providers.rss import fetch_rss
 from app.providers.newsapi import fetch_newsapi
 from app.providers.gnews import fetch_gnews
-from app.ai import summarize_articles, dedupe_stories
+from app.ai import summarize_articles, dedupe_stories, fallback_chain
 from app.clustering import collapse_articles, collapse_story_dicts, merge_editor_groups
 
 
@@ -145,7 +145,14 @@ LLM_BATCH_SIZE = 10
 
 
 def summarize_articles_batched(
-    *, base_url: str, api_key: str, model: str, interests: str, exclude: str, articles: list[dict]
+    *,
+    base_url: str,
+    api_key: str,
+    model: str,
+    interests: str,
+    exclude: str,
+    articles: list[dict],
+    fallbacks: list[dict] | None = None,
 ) -> dict:
     """Ask the LLM about small batches, so free-tier request size limits hold."""
     summaries: list[str] = []
@@ -167,8 +174,24 @@ def summarize_articles_batched(
                 articles=chunk,
             )
         except Exception as e:
-            errors.append(str(e))
-            continue
+            # The main model is full or refusing: try the next model/provider.
+            result = None
+            for alt in fallbacks or []:
+                try:
+                    result = summarize_articles(
+                        base_url=alt["base_url"],
+                        api_key=alt["api_key"],
+                        model=alt["model"],
+                        interests=interests,
+                        exclude=exclude,
+                        articles=chunk,
+                    )
+                    break
+                except Exception as alt_err:
+                    e = alt_err
+            if result is None:
+                errors.append(str(e))
+                continue
         text = (result.get("summary") or "").strip()
         if text:
             summaries.append(text)
@@ -218,12 +241,28 @@ def finalize_stories(
     if len(selected) >= 3:
         try:
             candidates = selected[:EDITOR_MAX_CANDIDATES]
-            result = dedupe_stories(
-                base_url=settings.llm_base_url,
-                api_key=settings.llm_api_key,
-                model=settings.llm_model,
-                stories=_editor_stories(candidates),
-            )
+            try:
+                result = dedupe_stories(
+                    base_url=settings.llm_base_url,
+                    api_key=settings.llm_api_key,
+                    model=settings.llm_model,
+                    stories=_editor_stories(candidates),
+                )
+            except Exception:
+                result = None
+                for alt in fallback_chain(settings):
+                    try:
+                        result = dedupe_stories(
+                            base_url=alt["base_url"],
+                            api_key=alt["api_key"],
+                            model=alt["model"],
+                            stories=_editor_stories(candidates),
+                        )
+                        break
+                    except Exception:
+                        result = None
+                if result is None:
+                    raise
             grouped = merge_editor_groups(
                 candidates,
                 result.get("stories") or [],
@@ -275,6 +314,7 @@ def run_digest(db: Session, settings: Any, now: datetime | None = None, force: b
             interests=profile.interests,
             exclude=profile.exclude,
             articles=[a.to_dict() for a in items],
+            fallbacks=fallback_chain(settings),
         )
         summary = (result.get("summary") or "").strip()
         candidates = _merge_relevance(
