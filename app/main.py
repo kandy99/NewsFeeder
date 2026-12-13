@@ -177,10 +177,57 @@ def _run_digest_job(settings: Settings, now: datetime, force: bool) -> None:
         import logging
 
         logging.exception("could not write heartbeat")
+    import threading as _th
+
+    result_box = {}
+
+    def _worker():
+        try:
+            result_box["r"] = run_digest(db, settings, now=now, force=force)
+        except Exception as e:
+            result_box["e"] = e
+
+    w = _th.Thread(target=_worker, daemon=True)
+    w.start()
+    w.join(timeout=540)
+    if w.is_alive():
+        jobs.finish(ok=False, error="run timed out after 9 minutes")
+        try:
+            dkey = day_key(now, settings.timezone)
+            row = db.query(Digest).filter_by(date=dkey).one_or_none()
+            if row is None:
+                row = Digest(date=dkey)
+                db.add(row)
+            row.status = "error"
+            row.summary = "Daily run timed out."
+            row.error = "run timed out after 9 minutes"
+            db.commit()
+        except Exception:
+            pass
+        return
+    if "e" in result_box:
+        err = result_box["e"]
+        jobs.finish(ok=False, error=str(err))
+        try:
+            dkey = day_key(now, settings.timezone)
+            row = db.query(Digest).filter_by(date=dkey).one_or_none()
+            if row is None:
+                row = Digest(date=dkey)
+                db.add(row)
+            row.status = "error"
+            row.summary = "Daily run crashed."
+            row.error = str(err)[:2000]
+            db.commit()
+        except Exception:
+            pass
+        return
+    result = result_box.get("r") or {}
+    jobs.finish(ok=result.get("status") != "error", error=result.get("error"))
     try:
-        result = run_digest(db, settings, now=now, force=force)
-        jobs.finish(ok=result.get("status") != "error", error=result.get("error"))
+        # run_digest already committed; nothing to do here
+        pass
     except Exception:
+        pass
         import logging, traceback
 
         logging.exception("digest run failed")
