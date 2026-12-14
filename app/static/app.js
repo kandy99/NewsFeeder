@@ -190,6 +190,15 @@ async function loadHistory() {
   }
 }
 
+async function newestSavedDay() {
+  // The day key is made on the server in its own timezone, so the reader's
+  // "today" can be one day ahead. Fall back to the newest saved digest.
+  try {
+    const list = await api('/api/digests');
+    return list && list.length ? list[0].date : null;
+  } catch { return null; }
+}
+
 async function loadDigestByDate(day) {
   // An empty date field used to request /api/digests/ (the whole list) and
   // render it as one digest, which showed "Status: undefined".
@@ -200,6 +209,13 @@ async function loadDigestByDate(day) {
     renderDigest(d);
   } catch (e) {
     if (String(e.message).includes('404') || /not found/i.test(e.message)) {
+      const newest = await newestSavedDay();
+      if (newest && newest !== day) {
+        datePick.value = newest;
+        await loadDigestByDate(newest);
+        summaryEl.textContent = 'No digest for ' + day + ' yet. Showing the newest one, ' + newest + '.';
+        return;
+      }
       summaryEl.textContent = 'No digest for this day yet.';
       articlesEl.innerHTML = '';
       metaEl.textContent = '';
